@@ -2,7 +2,8 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { prisma } from "@formbricks/database";
 import { resetDb } from "@/integration/reset-db";
 import { auth } from "@/modules/auth/lib/auth";
-import { SESSION_TOKEN_COOKIE_NAME } from "@/modules/auth/lib/auth-cookies";
+import { GUARDED_AUTH_COOKIES, assertHostPrefixedAuthCookies } from "@/modules/auth/lib/auth-cookie-guard";
+import { AUTH_COOKIE_PREFIX, SESSION_TOKEN_COOKIE_NAME } from "@/modules/auth/lib/auth-cookies";
 import { getProxySessionFromCookieHeader } from "@/modules/auth/lib/proxy-session";
 
 /**
@@ -21,6 +22,15 @@ const { savedEnv } = vi.hoisted(() => {
   for (const name of names) process.env[name] = "https://forms.example.test";
   return { savedEnv: saved };
 });
+
+// The real guard, wrapped so the test can see that loading auth.ts ran it over Better Auth's options.
+vi.mock("@/modules/auth/lib/auth-cookie-guard", async (importOriginal) => {
+  const guard = await importOriginal<typeof import("@/modules/auth/lib/auth-cookie-guard")>();
+  return { ...guard, assertHostPrefixedAuthCookies: vi.fn(guard.assertHostPrefixedAuthCookies) };
+});
+
+// auth.ts runs the guard once, when it is first imported (above); keep that record from any mock reset.
+const guardCallsAtLoad = [...vi.mocked(assertHostPrefixedAuthCookies).mock.calls];
 
 const PASSWORD = "Correct-Horse1";
 
@@ -47,13 +57,11 @@ const expectHostCookie = (cookie: TSetCookie) => {
   expect(cookie.attributes.some((attribute) => /^domain=/i.test(attribute))).toBe(false);
 };
 
-/** Every cookie Better Auth set: none may fall outside `__Host-`. */
+/** Every cookie the response sets, whatever its name, is a `__Host-` one; and it sets at least one. */
 const expectOnlyHostCookies = (response: Response) => {
   const cookies = setCookiesOf(response);
-  for (const cookie of cookies) {
-    expect(cookie.name).not.toMatch(/^(__Secure-)?formbricks\./);
-    if (cookie.name.includes("formbricks")) expectHostCookie(cookie);
-  }
+  expect(cookies.length).toBeGreaterThan(0);
+  for (const cookie of cookies) expectHostCookie(cookie);
   return cookies;
 };
 
@@ -109,6 +117,24 @@ describe("Better Auth cookies on an https deployment (real Better Auth + Postgre
   test("the proxy reads the session cookie under the exact name Better Auth uses", async () => {
     expect(SESSION_TOKEN_COOKIE_NAME).toBe("__Host-formbricks.session_token");
     expect((await auth.$context).authCookies.sessionToken.name).toBe(SESSION_TOKEN_COOKIE_NAME);
+  });
+
+  // GUARDED_AUTH_COOKIES is kept by hand. This catches a core cookie a Better Auth upgrade adds. Plugin
+  // cookies (OAuth state, two-factor) are not in `authCookies`; the Set-Cookie checks here cover the
+  // ones these flows emit, and auth-cookie-guard.test.ts checks every listed name.
+  test("the boot guard covers every core cookie Better Auth names", async () => {
+    const { authCookies } = await auth.$context;
+
+    expect(Object.keys(authCookies).length).toBeGreaterThan(0);
+    for (const [key, { name }] of Object.entries(authCookies)) {
+      expect(name, key).toMatch(new RegExp(`^${AUTH_COOKIE_PREFIX}\\.`));
+      expect(GUARDED_AUTH_COOKIES, key).toContain(name.slice(`${AUTH_COOKIE_PREFIX}.`.length));
+    }
+  });
+
+  test("loading auth.ts runs the boot guard over the options Better Auth was given", () => {
+    expect(guardCallsAtLoad).toHaveLength(1);
+    expect(guardCallsAtLoad[0][0]).toBe(auth.options);
   });
 
   test("Better Auth and the proxy accept the __Host- session cookie", async () => {

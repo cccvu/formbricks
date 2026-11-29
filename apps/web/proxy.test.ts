@@ -304,6 +304,22 @@ describe("proxy", () => {
     expect(proxiedRequest.headers.get("cookie")).toBe("__Host-formbricks.session_token=real; a=1");
   });
 
+  test("forwards no Cookie header when the only cookie is a planted non-token __Host- name", async () => {
+    // Signed out, with only the sibling-subdomain cookie: the login-CSRF case. Downstream must see no
+    // cookie at all, or a name-trimming parser would sign the browser into the planted session.
+    mockGetProxySession.mockResolvedValue(null);
+    const request = new NextRequest("http://localhost:3000/api/auth/get-session", {
+      headers: { cookie: " __Host-formbricks.session_token=planted" },
+    });
+
+    const response = await proxy(request);
+
+    expect(response.headers.get("x-middleware-request-cookie")).toBeNull();
+    expect(response.headers.get("x-middleware-override-headers")?.split(",")).not.toContain("cookie");
+    const proxiedRequest = mockGetProxySession.mock.calls[0][0] as NextRequest;
+    expect(proxiedRequest.headers.get("cookie")).toBeNull();
+  });
+
   test("forwards a valid Cookie header unchanged", async () => {
     mockGetProxySession.mockResolvedValue(null);
     const cookie = "__Host-formbricks.session_token=real;a=1";

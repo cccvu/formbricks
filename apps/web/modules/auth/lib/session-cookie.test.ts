@@ -97,14 +97,22 @@ describe("Better Auth session-cookie verification", () => {
   describe.each([
     ["unprefixed", DEV_COOKIE],
     ["__Secure-", SECURE_COOKIE],
-    ["U+00A0-led __Host-", `\u00A0${HOST_COOKIE}`],
   ])("on https, a validly signed %s cookie", (_label, cookieName) => {
+    // No U+00A0 row here: a cookie store is looked up by exact name, so it could never return that cookie
+    // for the __Host- name and the case would pass whatever the code did. The trimming risk lives in the
+    // Cookie header reader below and in the proxy's stripInvalidCookiePairs (proxy.test.ts).
     test("is ignored by the cookie-store reader", async () => {
       mockConstants.AUTH_SECRET = BA_SECRET;
       const { getSessionTokenFromCookieStore } = await load();
       expect(getSessionTokenFromCookieStore(storeWith(cookieName, sign(token, BA_SECRET)))).toBeNull();
     });
+  });
 
+  describe.each([
+    ["unprefixed", DEV_COOKIE],
+    ["__Secure-", SECURE_COOKIE],
+    ["U+00A0-led __Host-", `\u00A0${HOST_COOKIE}`],
+  ])("on https, a validly signed %s cookie", (_label, cookieName) => {
     test("is ignored by the Cookie header reader", async () => {
       mockConstants.AUTH_SECRET = BA_SECRET;
       const { getSessionTokenFromCookieHeader } = await load();

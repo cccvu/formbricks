@@ -1,7 +1,7 @@
 import "server-only";
 import type { BetterAuthOptions } from "better-auth";
 import { createCookieGetter } from "better-auth/cookies";
-import { USE_SECURE_COOKIES } from "./auth-cookies";
+import { SESSION_TOKEN_COOKIE_NAME, USE_SECURE_COOKIES } from "./auth-cookies";
 
 /**
  * Every cookie Better Auth (and the plugins `auth.ts` mounts) names through `advanced.cookiePrefix`:
@@ -40,15 +40,25 @@ const describeViolations = (options: BetterAuthOptions): string[] => {
  * A browser silently drops a `__Host-` cookie that breaks those rules, and a `__Secure-` or unprefixed
  * one can be overwritten from a sibling subdomain. Either would follow from a config change or a Better
  * Auth upgrade that changes how names or attributes are derived, so this fails loudly at boot instead.
- * Does nothing over plain http, where none of these cookies can be `Secure`.
+ * Over plain http, where none of these cookies can be `Secure`, that part is skipped.
+ *
+ * On http and HTTPS alike, also refuse unless Better Auth's session cookie is the one the proxy reads
+ * (`SESSION_TOKEN_COOKIE_NAME`): otherwise every signed-in request would look signed out to the proxy.
  */
 export const assertHostPrefixedAuthCookies = (options: BetterAuthOptions): void => {
-  if (!USE_SECURE_COOKIES) return;
+  if (USE_SECURE_COOKIES) {
+    const violations = describeViolations(options);
+    if (violations.length > 0) {
+      throw new Error(
+        `Better Auth cookies must be __Host- cookies (Secure, Path=/, no Domain) on HTTPS: ${violations.join("; ")}`
+      );
+    }
+  }
 
-  const violations = describeViolations(options);
-  if (violations.length > 0) {
+  const sessionCookieName = createCookieGetter(options)("session_token").name;
+  if (sessionCookieName !== SESSION_TOKEN_COOKIE_NAME) {
     throw new Error(
-      `Better Auth cookies must be __Host- cookies (Secure, Path=/, no Domain) on HTTPS: ${violations.join("; ")}`
+      `Better Auth's session cookie is ${sessionCookieName}, but the proxy only reads ${SESSION_TOKEN_COOKIE_NAME}`
     );
   }
 };

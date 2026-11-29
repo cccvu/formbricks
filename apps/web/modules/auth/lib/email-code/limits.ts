@@ -7,7 +7,7 @@ import { EMAIL_CODE_SEND_LIMITS, EMAIL_CODE_VERIFY_LIMIT } from "./constants";
  * that one is per IP, and RATE_LIMITING_DISABLED switches it off; these caps protect a code from brute
  * force and a mailbox from flooding, so they always apply. Callers fail closed when Redis is down.
  *
- * `pool` separates a trusted device's budget from everyone else's (see EMAIL_CODE_DEVICE_COOKIE_NAME).
+ * `pool` separates a trusted device's budget from everyone else's (see getEmailCodeDeviceCookieName).
  */
 export type TEmailCodePool = "shared" | "device";
 
