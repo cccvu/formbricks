@@ -21,6 +21,10 @@ interface SettingsShellProps {
 // only the sidebar comes from SettingsNavigation instead of MainNavigation. The WorkspaceContext is
 // supplied from the current workspace so reused settings components (which call useWorkspace) behave
 // exactly as they do inside the workspace layout.
+//
+// The wrapper is always the root, even with no current workspace (it then provides a null context). If the
+// root element type depended on `currentWorkspace`, a router refresh that saw a different answer than
+// the page load (after a server action, say) would remount the whole page and drop its client state.
 export const SettingsShell = ({ data, children }: Readonly<SettingsShellProps>) => {
   const { lastChecked, isPendingDowngrade, active, status } = data.license;
   const { organization } = data;
@@ -53,7 +57,7 @@ export const SettingsShell = ({ data, children }: Readonly<SettingsShellProps>) 
           backUrl={data.backUrl}
         />
         <div id="mainContent" className="flex flex-1 flex-col overflow-hidden bg-slate-50">
-          {/* TopControlBar reads the workspace context (and would throw without it), so it only renders
+          {/* TopControlBar reads the workspace context (and would throw without one), so it only renders
               when there is a current workspace — a user with no workspace still gets the org settings. */}
           {data.currentWorkspace && (
             <TopControlBar
@@ -78,20 +82,16 @@ export const SettingsShell = ({ data, children }: Readonly<SettingsShellProps>) 
   );
 
   // Reused settings components call useWorkspace(); provide the context from the current workspace so
-  // they render identically. With no workspace yet, useWorkspace falls back to null on its own.
-  if (data.currentWorkspace) {
-    return (
-      <WorkspaceContextWrapper
-        workspace={data.currentWorkspace}
-        organization={organization}
-        deployment={{
-          isFormbricksCloud: IS_FORMBRICKS_CLOUD,
-          enterpriseLicenseRequestFormUrl: ENTERPRISE_LICENSE_REQUEST_FORM_URL,
-        }}>
-        {shell}
-      </WorkspaceContextWrapper>
-    );
-  }
-
-  return shell;
+  // they render identically. With no workspace yet, the wrapper provides none and useWorkspace returns null.
+  return (
+    <WorkspaceContextWrapper
+      workspace={data.currentWorkspace}
+      organization={organization}
+      deployment={{
+        isFormbricksCloud: IS_FORMBRICKS_CLOUD,
+        enterpriseLicenseRequestFormUrl: ENTERPRISE_LICENSE_REQUEST_FORM_URL,
+      }}>
+      {shell}
+    </WorkspaceContextWrapper>
+  );
 };
