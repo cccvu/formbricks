@@ -52,7 +52,11 @@ export const useOrganization = () => {
 
 // Client wrapper component to be used in server components
 interface WorkspaceContextWrapperProps {
-  workspace: TWorkspace;
+  // `null` provides a null context value, so every hook above behaves exactly as outside a wrapper. It lets a
+  // layout render the wrapper unconditionally: swapping it in or out when a workspace appears or
+  // disappears changes the root element type, which remounts the whole subtree on a router refresh
+  // and throws away its client state.
+  workspace: TWorkspace | null;
   organization: TOrganization;
   deployment: TDeploymentInfo;
   children: React.ReactNode;
@@ -64,13 +68,16 @@ export const WorkspaceContextWrapper = ({
   deployment,
   children,
 }: Readonly<WorkspaceContextWrapperProps>) => {
-  const workspaceContextValue = useMemo(
-    () => ({
-      workspace,
-      organization,
-      organizationId: workspace.organizationId,
-      deployment,
-    }),
+  const workspaceContextValue = useMemo<WorkspaceContextType | null>(
+    () =>
+      workspace
+        ? {
+            workspace,
+            organization,
+            organizationId: workspace.organizationId,
+            deployment,
+          }
+        : null,
     [workspace, organization, deployment]
   );
 
