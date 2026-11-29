@@ -180,6 +180,8 @@ describe("proxy", () => {
     // The router keeps prefetching the links of a tree it rendered earlier, so after a workspace is
     // deleted it still prefetches that workspace's links. Honouring one would overwrite the
     // surviving workspace the delete action stored with a workspace that no longer exists.
+    // In a running server Next.js strips `next-router-prefetch` and `next-router-segment-prefetch`
+    // before Proxy runs, so these cases exercise only the guard, not production behaviour.
     const request = new NextRequest("http://localhost:3000/workspaces/ws-deleted/settings/workspace/tags", {
       headers: { [prefetchHeader]: "1" },
     });
@@ -263,6 +265,7 @@ describe("proxy", () => {
   test("leaves the active-organization cookie alone on a prefetch", async () => {
     mockGetProxySession.mockResolvedValue(null);
 
+    // Exercises only the guard: Next.js strips this header before Proxy runs in a running server.
     const request = new NextRequest("http://localhost:3000/organizations/org-2/settings/general", {
       headers: { "next-router-prefetch": "1" },
     });
@@ -270,6 +273,64 @@ describe("proxy", () => {
     const response = await proxy(request);
 
     expect(response.cookies.get("formbricks-organization-id")).toBeUndefined();
+  });
+
+  describe("server-action requests", () => {
+    // A server action POSTs to the page's own URL. A Set-Cookie on its response makes Next.js mark the
+    // action revalidated and refresh the whole router tree, which can drop client state the action
+    // just returned, so an action must never write these cookies.
+    const serverAction = (path: string, cookies: Record<string, string>) => {
+      const request = new NextRequest(`http://localhost:3000${path}`, {
+        method: "POST",
+        headers: { "next-action": "server-action-id" },
+      });
+      for (const [name, value] of Object.entries(cookies)) request.cookies.set(name, value);
+      return proxy(request);
+    };
+
+    test.each([
+      ["absent", {}],
+      ["different", { "formbricks-organization-id": "org-other" }],
+    ])(
+      "writes no cookie on an /organizations action when the organization cookie is %s",
+      async (_, cookies) => {
+        mockGetProxySession.mockResolvedValue(null);
+
+        const response = await serverAction("/organizations/org-1/settings/api-keys", cookies);
+
+        expect(response.headers.get("set-cookie")).toBeNull();
+      }
+    );
+
+    test("writes no cookie on a /workspaces action with a stale workspace and an organization cookie", async () => {
+      mockGetProxySession.mockResolvedValue(null);
+
+      const response = await serverAction("/workspaces/ws-1/surveys", {
+        "formbricks-workspace-id": "ws-stale",
+        "formbricks-organization-id": "org-1",
+      });
+
+      expect(response.headers.get("set-cookie")).toBeNull();
+    });
+
+    test.each(["GET", "HEAD"])("still records the context on a %s visit", async (method) => {
+      mockGetProxySession.mockResolvedValue(null);
+
+      const workspaceVisit = new NextRequest("http://localhost:3000/workspaces/ws-1/surveys", { method });
+      workspaceVisit.cookies.set("formbricks-workspace-id", "ws-stale");
+      workspaceVisit.cookies.set("formbricks-organization-id", "org-1");
+      const workspaceResponse = await proxy(workspaceVisit);
+
+      expect(workspaceResponse.cookies.get("formbricks-workspace-id")?.value).toBe("ws-1");
+      expect(workspaceResponse.cookies.get("formbricks-organization-id")?.value).toBe("");
+
+      const organizationVisit = new NextRequest("http://localhost:3000/organizations/org-1/landing", {
+        method,
+      });
+      const organizationResponse = await proxy(organizationVisit);
+
+      expect(organizationResponse.cookies.get("formbricks-organization-id")?.value).toBe("org-1");
+    });
   });
 
   test("overwrites a caller-supplied private IP header with the canonical trusted hop", async () => {

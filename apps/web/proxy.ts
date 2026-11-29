@@ -100,6 +100,11 @@ const handleIngestBodyLimit = (request: NextRequest): NextResponse | null => {
  * Request headers Next.js sets only on prefetches (`next/dist/client/components/app-router-headers`).
  * A prefetch is speculative — the router issues one for every link it has rendered, whether or not
  * the user ever opens it — so it must never be read as "the user is here now".
+ *
+ * Next.js deletes its flight headers (`rsc`, `next-router-prefetch`, `next-router-segment-prefetch`, ...)
+ * from the request before Proxy runs (`FLIGHT_HEADERS` in `next/dist/server/web/adapter.js`, 16.4.1), so in a
+ * running server this check does not see the first two and a prefetch still reaches `rememberActiveContext`.
+ * The guard is kept because it is harmless and holds if Next.js ever stops stripping them.
  */
 const NEXT_PREFETCH_HEADERS = [
   "next-router-prefetch",
@@ -165,17 +170,21 @@ export const proxy = async (originalRequest: NextRequest) => {
   // Remember the active workspace (and organization) so the workspace-agnostic settings shell can
   // resolve it server-side (localStorage is browser-only). Mirrors the /workspaces/[workspaceId] and
   // /organizations/[organizationId] path segments — see `rememberActiveContext`.
-  // Only set a cookie when the value actually changes: a Set-Cookie on a server-action POST makes
-  // Next.js treat the action as revalidated, forcing a router refresh after every action — on pages
-  // that call an action on mount this becomes an infinite POST/refresh loop.
+  // Only a visit (GET/HEAD) records the context. A server action is a POST to the page's own URL, not
+  // a visit, and a Set-Cookie on its response makes Next.js treat the action as revalidated
+  // (`x-action-revalidated`) and refresh the whole router tree: on pages that call an action on mount
+  // that is an infinite POST/refresh loop, and anywhere it can drop client state the action just
+  // returned (a one-time secret held only in component state, for example). Even on a visit, a cookie
+  // is written only when its value changes.
   //
-  // Prefetches are excluded because they are not visits. The router re-prefetches the links of a
-  // tree it rendered earlier, so after deleting a workspace it still prefetches that workspace's
-  // now-stale links — and letting one write this cookie overwrote the surviving workspace the
-  // delete action had just stored, pointing it at a workspace that no longer exists. The
-  // org-settings shell then cannot trust the cookie and falls back to `organizations[0]`, dropping
-  // a member of several organizations into an unrelated one.
-  if (!isPrefetchRequest(request)) {
+  // Prefetches are not visits either. The router re-prefetches the links of a tree it rendered
+  // earlier, so after deleting a workspace it still prefetches that workspace's now-stale links; one
+  // writing this cookie would overwrite the surviving workspace the delete action had just stored.
+  // `isPrefetchRequest` cannot catch them in a running server, though (see its note), so prefetches
+  // of `/workspaces/...` and `/organizations/...` links still write these cookies. Every reader
+  // treats the cookies as a hint and checks membership before using them.
+  const isVisit = request.method === "GET" || request.method === "HEAD";
+  if (isVisit && !isPrefetchRequest(request)) {
     rememberActiveContext(request, nextResponseWithCustomHeader);
   }
 
@@ -196,7 +205,7 @@ const ACTIVE_CONTEXT_COOKIE_OPTIONS = {
  * organization — this is the only signal for an organization with no workspace yet, whose landing
  * page would otherwise leave the workspace cookie pointing into the previous organization.
  *
- * Each cookie is written only when its value changes (see the server-action note above).
+ * Runs only for visits, and writes each cookie only when its value changes (see the note in `proxy`).
  */
 const rememberActiveContext = (request: NextRequest, response: NextResponse): void => {
   const { pathname } = request.nextUrl;
@@ -232,6 +241,7 @@ export const config = {
     // leaves `config` undefined — so `parseMiddlewareConfig` receives nothing and the matcher is
     // silently DROPPED, running Proxy on every static asset and voiding the exclusions above. A plain
     // template literal parses, but needs the same `\\.` escapes, so it does not satisfy the rule either.
+    // eslint-disable-next-line unicorn/prefer-string-raw -- String.raw breaks Next.js's static matcher extraction; see above
     "/((?!_next/(?:static|image)(?:/|$)|(?:favicon\\.ico|sitemap\\.xml|robots\\.txt)$|(?:js|css|images|fonts|icons|public|animated-bgs)(?:/|$)).*)", // NOSONAR(typescript:S7780) -- String.raw breaks Next.js's static matcher extraction; see above
   ],
 };
