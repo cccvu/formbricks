@@ -96,6 +96,7 @@ export const exampleData = {
   signInCodeEmail: {
     code: "48207135",
     validityInMinutes: 10,
+    siteHost: "app.formbricks.com",
   },
 
   accountCodeEmail: {

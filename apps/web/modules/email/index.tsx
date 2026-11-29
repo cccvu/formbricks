@@ -356,6 +356,8 @@ export const sendSignInCodeEmail = async (to: string, code: string, locale?: str
   const { html, text } = await renderSignInCodeEmail({
     code,
     validityInMinutes: SIGN_IN_CODE_VALIDITY_MINUTES,
+    // Only the host: the mail names the site as text, and a full URL would invite a click.
+    siteHost: new URL(WEBAPP_URL).host,
     t,
   });
   return await sendEmail({

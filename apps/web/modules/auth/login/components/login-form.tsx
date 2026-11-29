@@ -270,6 +270,7 @@ export const LoginForm = ({
               prefilledEmail={prefilledEmail}
               resolvedCallbackPath={resolvedCallbackPath}
               isInvite={isInviteCallback}
+              lastUsed={lastLoggedInWith === "Email"}
             />
           ) : (
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-2">

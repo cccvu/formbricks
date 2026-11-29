@@ -113,6 +113,7 @@ export async function renderSsoSignInHintEmail(
 export async function renderSignInCodeEmail(props: {
   code: string;
   validityInMinutes: number;
+  siteHost: string;
   t: TFunction;
 }): Promise<{ html: string; text: string }> {
   const html = await render(SignInCodeEmail(props));

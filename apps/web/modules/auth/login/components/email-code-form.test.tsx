@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import enUS from "@/locales/en-US.json";
 import { EMAIL_CODE_RESEND_COOLDOWN_SECONDS, EmailCodeForm } from "./email-code-form";
@@ -129,6 +129,65 @@ describe("EmailCodeForm", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(copy.invalid_code);
     expect(screen.queryByText(error.message)).not.toBeInTheDocument();
     expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  // noValidate on the code form: without it the browser's own bubble blocks the submit first and the
+  // translated message never shows. jsdom does not run constraint validation, so also pin the attribute.
+  test("shows the code-format message for a short code and sends nothing", async () => {
+    renderForm();
+    await submitEmail();
+
+    await submitCode("123");
+
+    expect(screen.getByText(copy.code_format)).toBeInTheDocument();
+    expect(signInEmailOtp).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(copy.code_label).closest("form")).toHaveAttribute("novalidate");
+    expect(screen.getByLabelText(copy.code_label)).toHaveAttribute("pattern", String.raw`\d{8}`);
+  });
+
+  test("keeps native validation on the email step", () => {
+    renderForm();
+
+    expect(screen.getByLabelText(enUS.common.email).closest("form")).not.toHaveAttribute("novalidate");
+  });
+
+  test("puts focus back in the code field, with the code selected, after a rejected code", async () => {
+    signInEmailOtp.mockResolvedValue({ data: null, error: { status: 400, code: "INVALID_OTP" } });
+    renderForm();
+    await submitEmail();
+    const codeInput = screen.getByLabelText<HTMLInputElement>(copy.code_label);
+    // A real click focuses the button; fireEvent.click does not, so move focus there by hand.
+    screen.getByRole("button", { name: copy.sign_in }).focus();
+
+    await submitCode();
+
+    expect(codeInput).toHaveFocus();
+    expect(codeInput.selectionStart).toBe(0);
+    expect(codeInput.selectionEnd).toBe(CODE.length);
+  });
+
+  test("puts focus back in the code field after a failed request", async () => {
+    signInEmailOtp.mockRejectedValue(new Error("network down"));
+    renderForm();
+    await submitEmail();
+    screen.getByRole("button", { name: copy.sign_in }).focus();
+
+    await submitCode();
+
+    expect(screen.getByLabelText(copy.code_label)).toHaveFocus();
+  });
+
+  test("badges the Send code button when email was the last sign-in method", () => {
+    render(<EmailCodeForm resolvedCallbackPath="/" lastUsed />);
+
+    const sendButton = screen.getByRole("button", { name: new RegExp(copy.send_code) });
+    expect(within(sendButton).getByText(enUS.auth.last_used)).toBeInTheDocument();
+  });
+
+  test("shows no badge otherwise", () => {
+    renderForm();
+
+    expect(screen.queryByText(enUS.auth.last_used)).not.toBeInTheDocument();
   });
 
   test("shows the generic error when the request itself fails", async () => {
