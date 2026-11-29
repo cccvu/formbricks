@@ -841,6 +841,7 @@
     "sign_in_code_email_did_not_request": "If you didn't request it, you can ignore this email. Never share this code.",
     "sign_in_code_email_expiry": "This code expires in {minutes} minutes and can be used once.",
     "sign_in_code_email_heading": "Your sign-in code",
+    "sign_in_code_email_site_notice": "Only enter this code on {host}. We will never ask you for it.",
     "sign_in_code_email_subject": "Your sign-in code",
     "sso_recovery_factors_removed_email_api_keys": "API keys you had created were deleted. You can create new ones in your organization settings.",
     "sso_recovery_factors_removed_email_did_not_expect": "If you did not just sign in with single sign-on, contact your administrator immediately.",

@@ -15,8 +15,10 @@ import { findMatchingLocale } from "@/lib/utils/locale";
 import { getTranslate } from "@/lingodotdev/server";
 import { EmailCodeForm } from "@/modules/auth/login/components/email-code-form";
 import { SignupForm } from "@/modules/auth/signup/components/signup-form";
-import { SETUP_ORGANIZATION_CREATE_PATH } from "@/modules/auth/signup/lib/email-code-redirect";
 import { getSsoAvailability, toSsoFormProps } from "@/modules/ee/sso/lib/sso-availability";
+
+/** Where the code form continues to once the first admin is signed in. */
+const SETUP_ORGANIZATION_CREATE_PATH = "/setup/organization/create";
 
 export const metadata: Metadata = {
   title: "Sign up",

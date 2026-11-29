@@ -3,9 +3,6 @@
  * login URL a sign-up page redirects to, carrying over where the user was headed.
  */
 
-/** Where the fresh-instance `/setup/signup` code form continues to once the first admin is signed in. */
-export const SETUP_ORGANIZATION_CREATE_PATH = "/setup/organization/create";
-
 const buildLoginUrl = (params: Record<string, string | undefined>): string => {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {

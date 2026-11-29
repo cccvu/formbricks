@@ -174,7 +174,7 @@ export const sendEmail = async ({
     throw new InvalidInputError("An email must have exactly one valid recipient address");
   }
   if (!IS_MAILER_CONFIGURED) {
-    logger.info("SMTP is not configured, skipping email sending");
+    logger.info("No mailer configured (SES_REGION, or SMTP_HOST and SMTP_PORT), skipping email sending");
     return false;
   }
   // Outside the try below, so a capped email reaches the caller as `TooManyRequestsError`, not as an SMTP
@@ -214,7 +214,8 @@ export const sendEmail = async ({
           },
       "Error in sendEmail"
     );
-    throw new InvalidInputError("Incorrect SMTP credentials");
+    // Shown to users (server-action errors, toasts), and either transport can fail: the cause is in the log.
+    throw new InvalidInputError("Email could not be sent");
   }
   try {
     await finishEmailSendAudit(auditState, emailType, auditContext, "accepted", sendInfo);

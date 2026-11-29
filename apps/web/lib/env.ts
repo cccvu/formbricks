@@ -1163,7 +1163,8 @@ export const assertAuthRuntimeConfiguration = (): void => {
 };
 
 /**
- * Warn about the two auth-secret configurations that work but will bite.
+ * Warn about the auth configurations that work but will bite: two auth-secret mistakes, and email-code
+ * sign-in on an instance that does not name its first owner.
  *
  * Never logs the secrets, their lengths, or any prefix of them: this goes to pino and on to SigNoz,
  * and the precedent for anything secret-adjacent is `auth.ts`'s `sendVerificationEmail`, which logs
@@ -1193,6 +1194,15 @@ export const warnOnAuthSecretRisks = (): void => {
       "The configured auth secret is shorter than the recommended 32 characters. It signs session " +
         "cookies and every invite, verification and email-change token, so a short one is worth rotating " +
         "— generate a replacement with `openssl rand -hex 32`. Rotating invalidates existing sessions and links."
+    );
+  }
+
+  // A warning, not a boot error: unset is the long-standing fresh-instance behaviour (see signup-policy.ts).
+  if (env.EMAIL_CODE_AUTH_ENABLED === "1" && !env.INITIAL_ADMIN_EMAIL) {
+    logger.warn(
+      "EMAIL_CODE_AUTH_ENABLED=1 but INITIAL_ADMIN_EMAIL is not set: until the first account exists, any " +
+        "address that receives a sign-in code can create it and own the instance. Set INITIAL_ADMIN_EMAIL to " +
+        "the address that should own it."
     );
   }
 };

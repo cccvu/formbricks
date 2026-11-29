@@ -98,17 +98,23 @@ export const EMAIL_SEND_AUDIT_HMAC_KEY_ARN = env.EMAIL_SEND_AUDIT_HMAC_KEY_ARN;
 export const SMTP_HOST = env.SMTP_HOST;
 export const SMTP_PORT = env.SMTP_PORT;
 
-/**
- * Whether the mailer can actually send. `sendEmail` returns `false` without throwing when this is
- * false, which callers must treat as a failure (ENG-2091) — so it lives here next to the values it
- * derives from rather than being recomputed per call site.
- */
-export const IS_SMTP_CONFIGURED = Boolean(env.SMTP_HOST && env.SMTP_PORT);
+/** Whether SMTP has a host and port. For SMTP-specific checks; to gate a send, use IS_MAILER_CONFIGURED. */
+export const IS_SMTP_TRANSPORT_CONFIGURED = Boolean(env.SMTP_HOST && env.SMTP_PORT);
 /** Send through the Amazon SES v2 API (task role / default AWS credential chain) instead of SMTP. */
 export const SES_REGION = env.SES_REGION;
 export const IS_SES_API_CONFIGURED = Boolean(env.SES_REGION);
-/** Whether any mail transport is configured. Prefer this over IS_SMTP_CONFIGURED when gating sends. */
-export const IS_MAILER_CONFIGURED = IS_SES_API_CONFIGURED || IS_SMTP_CONFIGURED;
+/**
+ * Whether the mailer can actually send, through either transport. `sendEmail` returns `false` without
+ * throwing when this is false, which callers must treat as a failure (ENG-2091) — so it lives here next
+ * to the values it derives from rather than being recomputed per call site.
+ */
+export const IS_MAILER_CONFIGURED = IS_SES_API_CONFIGURED || IS_SMTP_TRANSPORT_CONFIGURED;
+/**
+ * @deprecated Use IS_MAILER_CONFIGURED, which this equals: its readers mean "email can go out", and
+ * an SES-only instance (SES_REGION, no SMTP_HOST) can send. For an SMTP-specific check, use
+ * IS_SMTP_TRANSPORT_CONFIGURED.
+ */
+export const IS_SMTP_CONFIGURED = IS_MAILER_CONFIGURED;
 export const SMTP_SECURE_ENABLED = env.SMTP_SECURE_ENABLED === "1" || env.SMTP_PORT === "465";
 export const SMTP_USER = env.SMTP_USER;
 export const SMTP_PASSWORD = env.SMTP_PASSWORD;

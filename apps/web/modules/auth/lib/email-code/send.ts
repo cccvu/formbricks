@@ -6,6 +6,7 @@ import { isEmailCodeRecipientAdmitted } from "./admission";
 import { EMAIL_CODE_SEND_FLOOR_MS } from "./constants";
 import { getEmailCodePool } from "./device";
 import { consumeEmailCodeSendQuota } from "./limits";
+import { classifyError } from "./log-safe";
 import { getRecipientTag } from "./tokens";
 
 type TSendInput = { email: string; otp: string; type: string };
@@ -19,10 +20,6 @@ type TSendContext =
   | undefined;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-/** Error class from the error's name only. Messages can carry the address or provider detail. */
-const classifyError = (error: unknown): string =>
-  error instanceof Error && /^[A-Za-z0-9_]{1,64}$/.test(error.name) ? error.name : "unknown";
 
 /**
  * When each send request started (set by the before-hook), so every path — refused in the hook or

@@ -32,6 +32,8 @@ interface EmailCodeFormProps {
   resolvedCallbackPath: string;
   /** Signing in to accept an invitation: say which address to use. Set from the URL only, never a lookup. */
   isInvite?: boolean;
+  /** The last sign-in on this browser was by email: badge the Send code button like the SSO buttons. */
+  lastUsed?: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export const EmailCodeForm = ({
   prefilledEmail,
   resolvedCallbackPath,
   isInvite = false,
+  lastUsed = false,
 }: Readonly<EmailCodeFormProps>) => {
   const router = useRouter();
   const { t } = useTranslation();
@@ -56,6 +59,7 @@ export const EmailCodeForm = ({
   const [cooldown, setCooldown] = useState(0);
   const [isResending, setIsResending] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
+  const [codeRejections, setCodeRejections] = useState(0);
 
   const emailForm = useForm<TEmailStep>({
     defaultValues: { email: prefilledEmail ?? "" },
@@ -75,6 +79,13 @@ export const EmailCodeForm = ({
   useEffect(() => {
     if (step === "code") codeRef.current?.focus();
   }, [step]);
+
+  // After a rejected code, put the cursor back in the field with the code selected, ready to retype.
+  useEffect(() => {
+    if (codeRejections === 0) return;
+    codeRef.current?.focus();
+    codeRef.current?.select();
+  }, [codeRejections]);
 
   const sendCode = async (email: string): Promise<boolean> => {
     try {
@@ -117,10 +128,12 @@ export const EmailCodeForm = ({
             ? t("auth.login.email_code.too_many_attempts")
             : t("auth.login.email_code.invalid_code")
         );
+        setCodeRejections((count) => count + 1);
         return;
       }
     } catch {
       setServerError(t("auth.login.email_code.invalid_code"));
+      setCodeRejections((count) => count + 1);
       return;
     }
 
@@ -212,13 +225,16 @@ export const EmailCodeForm = ({
               type="submit"
               className="h-11 w-full min-w-0 justify-center sm:h-9"
               loading={emailForm.formState.isSubmitting}>
-              {t("auth.login.email_code.send_code")}
+              <span className="truncate">{t("auth.login.email_code.send_code")}</span>
+              {lastUsed && <span className="shrink-0 text-xs opacity-50">{t("auth.last_used")}</span>}
             </Button>
           </form>
         </FormProvider>
       ) : (
         <FormProvider key="code" {...codeForm}>
-          <form onSubmit={codeForm.handleSubmit(onCodeSubmit)} className="space-y-2">
+          {/* noValidate: the browser's own bubble would pre-empt the translated code-format message below.
+              The zod resolver still blocks a malformed code; the input keeps its keyboard and length hints. */}
+          <form noValidate onSubmit={codeForm.handleSubmit(onCodeSubmit)} className="space-y-2">
             <FormField
               control={codeForm.control}
               name="code"

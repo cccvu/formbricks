@@ -7,7 +7,7 @@ import { twoFactorBackfillAfterHandler } from "./better-auth-two-factor-backfill
 
 vi.mock("@formbricks/database", () => ({
   prisma: {
-    user: { findFirst: vi.fn() },
+    user: { findUnique: vi.fn() },
     twoFactor: { findUnique: vi.fn(), upsert: vi.fn() },
   },
 }));
@@ -29,7 +29,7 @@ const ctx = (overrides: Record<string, unknown> = {}) =>
   ({
     path: "/sign-in/email",
     body: { email: "user@example.com" },
-    context: { returned: { twoFactorRedirect: true } },
+    context: { returned: { twoFactorRedirect: true }, newSession: { user: { id: "user123" } } },
     ...overrides,
   }) as unknown as AuthHookContext;
 
@@ -41,7 +41,7 @@ describe("twoFactorBackfillAfterHandler", () => {
       secret: "ba-secret",
       backupCodes: "ba-codes",
     });
-    vi.mocked(prisma.user.findFirst).mockResolvedValue({
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: "user123",
       twoFactorEnabled: true,
       twoFactorSecret: "encrypted_secret",
@@ -65,16 +65,33 @@ describe("twoFactorBackfillAfterHandler", () => {
     });
   });
 
+  // Not by the submitted address: Prisma runs a case-insensitive match as ILIKE, where `%` and `_` are
+  // wildcards, so an address could resolve to another account.
+  test("reads the account the sign-in authenticated, by id", async () => {
+    await twoFactorBackfillAfterHandler(ctx({ body: { email: "u_er%@example.com" } }));
+
+    expect(prisma.user.findUnique).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "user123" },
+      select: { id: true, twoFactorEnabled: true, twoFactorSecret: true, backupCodes: true },
+    });
+  });
+
+  test("no-op when the sign-in created no session", async () => {
+    await twoFactorBackfillAfterHandler(ctx({ context: { returned: {}, newSession: null } }));
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(prisma.twoFactor.upsert).not.toHaveBeenCalled();
+  });
+
   test("no-op on a non-sign-in path", async () => {
     await twoFactorBackfillAfterHandler(ctx({ path: "/two-factor/verify-totp" }));
-    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
     expect(prisma.twoFactor.upsert).not.toHaveBeenCalled();
   });
 
   test("no-op on a failed sign-in (APIError) — never a pre-auth write", async () => {
     vi.mocked(isAPIError).mockReturnValue(true);
     await twoFactorBackfillAfterHandler(ctx({ context: { returned: { message: "bad password" } } }));
-    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
     expect(prisma.twoFactor.upsert).not.toHaveBeenCalled();
   });
 
@@ -85,7 +102,7 @@ describe("twoFactorBackfillAfterHandler", () => {
   });
 
   test("no-op for a non-2FA / SSO user (no legacy secret or flag off)", async () => {
-    vi.mocked(prisma.user.findFirst).mockResolvedValue({
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: "sso1",
       twoFactorEnabled: false,
       twoFactorSecret: null,

@@ -841,6 +841,7 @@
     "sign_in_code_email_did_not_request": "如果這不是您本人的要求，可以忽略此電子郵件。請勿與他人分享此驗證碼。",
     "sign_in_code_email_expiry": "此驗證碼將在 {minutes} 分鐘後失效，且只能使用一次。",
     "sign_in_code_email_heading": "您的登入驗證碼",
+    "sign_in_code_email_site_notice": "請僅在 {host} 上輸入此驗證碼。我們絕不會向您索取此驗證碼。",
     "sign_in_code_email_subject": "您的登入驗證碼",
     "sso_recovery_factors_removed_email_api_keys": "你建立的 API 金鑰已被刪除。你可以在組織設定中建立新的金鑰。",
     "sso_recovery_factors_removed_email_did_not_expect": "如果你並未剛才使用單一登入方式登入，請立即聯繫你的管理員。",

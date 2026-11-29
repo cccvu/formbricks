@@ -552,5 +552,6 @@ export const auth = betterAuth({
 });
 
 // Refuse to serve auth on HTTPS with a cookie a sibling subdomain could overwrite, or one the browser
-// would drop. Run over the options Better Auth was given, with its own cookie getter.
+// would drop, and on any scheme with a session cookie the proxy does not read. Run over the options
+// Better Auth was given, with its own cookie getter.
 assertHostPrefixedAuthCookies(auth.options);

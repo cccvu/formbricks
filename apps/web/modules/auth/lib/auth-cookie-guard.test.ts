@@ -1,14 +1,17 @@
 import type { BetterAuthOptions } from "better-auth";
 import { createCookieGetter } from "better-auth/cookies";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { GUARDED_AUTH_COOKIES } from "./auth-cookie-guard";
 
 /**
  * The cookie names and attributes come from Better Auth's own getter, run over the shared settings
  * `auth.ts` passes it. A Better Auth upgrade that changes how they are derived (it would only take
  * `useSecureCookies` being honoured differently) fails here rather than in a browser.
  */
-const constantsMock = { AUTH_URL: undefined as string | undefined };
-const envMock = { WEBAPP_URL: undefined as string | undefined };
+const { constantsMock, envMock } = vi.hoisted(() => ({
+  constantsMock: { AUTH_URL: undefined as string | undefined },
+  envMock: { WEBAPP_URL: undefined as string | undefined },
+}));
 
 vi.mock("@/lib/constants", () => constantsMock);
 vi.mock("@/lib/env", () => ({ env: envMock }));
@@ -42,20 +45,12 @@ beforeEach(() => {
   envMock.WEBAPP_URL = undefined;
 });
 
-/** Every cookie Better Auth 1.7 and the plugins `auth.ts` mounts create through `cookiePrefix`. */
-const AUTH_COOKIES = [
-  "session_token",
-  "session_data",
-  "dont_remember",
-  "account_data",
-  "state",
-  "oauth_state",
-  "two_factor",
-  "trust_device",
-];
+const HTTP_URL = "http://localhost:3000";
 
+// Whether the list is complete is checked against a running Better Auth instance, in
+// auth-host-cookie.integration.test.ts (its core cookies and every Set-Cookie it sends).
 describe("Better Auth cookies on https", () => {
-  test.each(AUTH_COOKIES)("%s is a valid __Host- cookie", async (cookieName) => {
+  test.each(GUARDED_AUTH_COOKIES)("%s is a valid __Host- cookie", async (cookieName) => {
     const cookies = await load(BASE_URL);
 
     const { name, attributes } = createCookieGetter(authOptions(cookies))(cookieName);
@@ -65,12 +60,6 @@ describe("Better Auth cookies on https", () => {
     expect(attributes.secure).toBe(true);
     expect(attributes.path).toBe("/");
     expect(attributes.domain).toBeUndefined();
-  });
-
-  test("the guard covers every cookie checked above", async () => {
-    const { GUARDED_AUTH_COOKIES } = await load(BASE_URL);
-
-    expect([...GUARDED_AUTH_COOKIES].sort()).toEqual([...AUTH_COOKIES].sort());
   });
 
   test("the session cookie Better Auth sets is the one the proxy reads", async () => {
@@ -134,12 +123,48 @@ describe("assertHostPrefixedAuthCookies", () => {
     expect(() => cookies.assertHostPrefixedAuthCookies(options)).toThrow(/Domain=example\.test/);
   });
 
-  test("does nothing over http, where no cookie can be Secure", async () => {
-    const cookies = await load("http://localhost:3000");
+  test("refuses a __Host- session cookie the proxy does not read", async () => {
+    const cookies = await load(BASE_URL);
+
+    expect(() =>
+      cookies.assertHostPrefixedAuthCookies(authOptions(cookies, { cookiePrefix: "__Host-other" }))
+    ).toThrow(
+      /session cookie is __Host-other\.session_token, but the proxy only reads __Host-formbricks\.session_token/
+    );
+  });
+
+  test("accepts the configuration auth.ts uses over http", async () => {
+    const cookies = await load(HTTP_URL);
 
     expect(cookies.AUTH_COOKIE_PREFIX).toBe("formbricks");
+    expect(createCookieGetter(authOptions(cookies))("session_token").name).toBe(
+      cookies.SESSION_TOKEN_COOKIE_NAME
+    );
+    expect(() => cookies.assertHostPrefixedAuthCookies(authOptions(cookies))).not.toThrow();
+  });
+
+  test("skips the __Host- checks over http, where no cookie can be Secure", async () => {
+    const cookies = await load(HTTP_URL);
+    const options = authOptions(cookies, {
+      crossSubDomainCookies: { enabled: true, domain: "example.test" },
+    });
+
+    expect(() => cookies.assertHostPrefixedAuthCookies(options)).not.toThrow();
+  });
+
+  test("refuses a session cookie the proxy does not read over http too", async () => {
+    const cookies = await load(HTTP_URL);
+
+    expect(() =>
+      cookies.assertHostPrefixedAuthCookies(authOptions(cookies, { cookiePrefix: "other" }))
+    ).toThrow(/session cookie is other\.session_token, but the proxy only reads formbricks\.session_token/);
+  });
+
+  test("refuses useSecureCookies over http, which renames the session cookie to __Secure-", async () => {
+    const cookies = await load(HTTP_URL);
+
     expect(() =>
       cookies.assertHostPrefixedAuthCookies(authOptions(cookies, { useSecureCookies: true }))
-    ).not.toThrow();
+    ).toThrow(/session cookie is __Secure-formbricks\.session_token/);
   });
 });

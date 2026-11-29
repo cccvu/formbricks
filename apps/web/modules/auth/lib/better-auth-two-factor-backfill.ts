@@ -28,20 +28,21 @@ export const twoFactorBackfillAfterHandler = async (ctx: AuthHookContext): Promi
   const returned = (ctx.context as { returned?: unknown }).returned;
   if (isAPIError(returned)) return;
 
-  const body = ctx.body as { email?: unknown } | undefined;
-  const email = typeof body?.email === "string" ? body.email.trim() : undefined;
-  if (!email) return;
+  // The account the password step just authenticated. Read here, before the twoFactor plugin's own
+  // after-hook (plugin hooks run after `hooks.after`) withdraws the session and clears `newSession`.
+  const userId = ctx.context.newSession?.user.id;
+  if (!userId) return;
 
   // Best-effort: this heal is a convenience, so a failure here (transient DB error, drift, etc.) must
   // never break the sign-in it runs inside. Swallow and log; the user still reaches the 2FA prompt, and
   // a persistent failure surfaces as the pre-existing "TOTP not enabled" rather than a 500.
   try {
-    // One indexed lookup on each successful password sign-in (a small, deliberate cost for this
+    // One primary-key lookup on each successful password sign-in (a small, deliberate cost for this
     // temporary heal shim — it can be removed together with the legacy `User.twoFactor*` columns once
-    // all enrollments are migrated). Case-insensitive so we match the same account the sign-in did,
-    // whatever the stored email case; emails are unique, so this resolves to exactly one user.
-    const user = await prisma.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
+    // all enrollments are migrated). By id, not by the submitted address: a case-insensitive email match
+    // is an ILIKE, where `%` and `_` in the address are wildcards.
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
       select: { id: true, twoFactorEnabled: true, twoFactorSecret: true, backupCodes: true },
     });
     // Only a legacy-enrolled user (2FA on + legacy secret present) can be missing a BA row.

@@ -1,12 +1,15 @@
 import "server-only";
-import { USE_SECURE_COOKIES } from "../auth-cookies";
-import { EMAIL_CODE_DEVICE_COOKIE_NAME, EMAIL_CODE_DEVICE_TTL_SECONDS } from "./constants";
+import { AUTH_COOKIE_PREFIX, USE_SECURE_COOKIES } from "../auth-cookies";
+import { EMAIL_CODE_DEVICE_COOKIE_SUFFIX, EMAIL_CODE_DEVICE_TTL_SECONDS } from "./constants";
 import type { TEmailCodePool } from "./limits";
 import { createDeviceToken, isValidDeviceToken } from "./tokens";
 
-/** `__Host-` over HTTPS: Secure, Path=/, no Domain, so no sibling subdomain can set or read it. */
+/**
+ * Named like the Better Auth cookies, so it is `__Host-` over HTTPS (Secure, Path=/, no Domain: no sibling
+ * subdomain can set or read it) and follows any change to `AUTH_COOKIE_PREFIX`.
+ */
 export const getEmailCodeDeviceCookieName = (): string =>
-  USE_SECURE_COOKIES ? `__Host-${EMAIL_CODE_DEVICE_COOKIE_NAME}` : EMAIL_CODE_DEVICE_COOKIE_NAME;
+  `${AUTH_COOKIE_PREFIX}.${EMAIL_CODE_DEVICE_COOKIE_SUFFIX}`;
 
 type TCookieReader = { getCookie?: (name: string) => string | null | undefined } | undefined;
 type TCookieWriter = {

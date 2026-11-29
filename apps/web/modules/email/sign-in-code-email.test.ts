@@ -8,6 +8,10 @@ const { sendEmail, getTranslate } = vi.hoisted(() => ({
 vi.mock("@/modules/email/lib/send-email", () => ({ sendEmail }));
 // The real `@formbricks/email` render runs, so the HTML and text asserted below are what would be sent.
 vi.mock("@/lingodotdev/server", () => ({ getTranslate }));
+vi.mock("@/lib/constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/constants")>()),
+  WEBAPP_URL: "https://forms.example.org:8443",
+}));
 
 const translations: Record<string, string> = {
   "emails.sign_in_code_email_subject": "Your sign-in code",
@@ -15,6 +19,7 @@ const translations: Record<string, string> = {
   "emails.sign_in_code_email_expiry": "This code expires in {minutes} minutes and can be used once.",
   "emails.sign_in_code_email_did_not_request":
     "If you didn't request it, you can ignore this email. Never share this code.",
+  "emails.sign_in_code_email_site_notice": "Only enter this code on {host}. We will never ask you for it.",
 };
 const t = (key: string, replacements: Record<string, string> = {}) =>
   Object.entries(replacements).reduce(
@@ -46,6 +51,18 @@ describe("sendSignInCodeEmail", () => {
     expect(html).toContain(`>${code}<`);
     expect(html).toContain("This code expires in 10 minutes and can be used once.");
     expect(text).toContain(code);
+  });
+
+  // The host only (with its port), as plain text: never the URL, so the mail still carries nothing to click.
+  test("names the site's host from WEBAPP_URL in both parts, never as a link", async () => {
+    await sendSignInCodeEmail(to, code, "en-US");
+
+    const { html, text } = sentEmail();
+    const notice = "Only enter this code on forms.example.org:8443. We will never ask you for it.";
+    expect(html).toContain(notice);
+    expect(text).toContain(notice);
+    expect(html).not.toContain("https://forms.example.org");
+    expect(html).not.toMatch(/href=/i);
   });
 
   test("states the code's real lifetime, derived from EMAIL_CODE_TTL_SECONDS", async () => {

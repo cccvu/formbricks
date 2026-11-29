@@ -1,11 +1,8 @@
 import "server-only";
 import { logger } from "@formbricks/logger";
 import type { TAccountCodePurpose } from "@/modules/email";
+import { classifyError } from "./log-safe";
 import { getRecipientTag } from "./tokens";
-
-/** Error class from the error's name only. Messages can carry the address or provider detail. */
-const classifyError = (error: unknown): string =>
-  error instanceof Error && /^[A-Za-z0-9_]{1,64}$/.test(error.name) ? error.name : "unknown";
 
 /**
  * Mails an account-change code (delete the account, confirm or verify an email change) and logs the

@@ -841,6 +841,7 @@
     "sign_in_code_email_did_not_request": "Если вы не запрашивали код, просто проигнорируйте это письмо. Никому не сообщайте этот код.",
     "sign_in_code_email_expiry": "Этот код действует {minutes} минут и может быть использован один раз.",
     "sign_in_code_email_heading": "Ваш код для входа",
+    "sign_in_code_email_site_notice": "Вводите этот код только на {host}. Мы никогда не попросим вас его сообщить.",
     "sign_in_code_email_subject": "Ваш код для входа",
     "sso_recovery_factors_removed_email_api_keys": "Созданные тобой API-ключи были удалены. Ты можешь создать новые в настройках организации.",
     "sso_recovery_factors_removed_email_did_not_expect": "Если ты не выполнял вход через единую систему аутентификации, немедленно свяжись со своим администратором.",

@@ -39,8 +39,9 @@ export const EMAIL_CODE_VERIFY_LIMIT = { windowSeconds: 24 * 60 * 60, max: 10 } 
 /**
  * The trusted-device cookie. A browser that signed in to an address before gets its own counters for
  * that address, so a stranger who burns the shared pool cannot lock the owner out of a known device.
+ * Only the part after `AUTH_COOKIE_PREFIX`: `device.ts` builds the full name (`__Host-` on HTTPS).
  */
-export const EMAIL_CODE_DEVICE_COOKIE_NAME = "formbricks.email_code_device";
+export const EMAIL_CODE_DEVICE_COOKIE_SUFFIX = "email_code_device";
 export const EMAIL_CODE_DEVICE_TTL_SECONDS = 90 * 24 * 60 * 60;
 
 /** Body keys each endpoint accepts. Anything else (`name`, `image`, `isBootstrapAdmin`, …) is refused. */

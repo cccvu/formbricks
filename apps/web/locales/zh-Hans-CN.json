@@ -841,6 +841,7 @@
     "sign_in_code_email_did_not_request": "如果这不是你本人的请求，可以忽略此邮件。切勿与他人分享此验证码。",
     "sign_in_code_email_expiry": "此验证码将在 {minutes} 分钟后过期，且只能使用一次。",
     "sign_in_code_email_heading": "你的登录验证码",
+    "sign_in_code_email_site_notice": "请仅在 {host} 上输入此验证码。我们绝不会向你索要此验证码。",
     "sign_in_code_email_subject": "你的登录验证码",
     "sso_recovery_factors_removed_email_api_keys": "你创建的 API 密钥已被删除。你可以在组织设置中创建新的密钥。",
     "sso_recovery_factors_removed_email_did_not_expect": "如果你刚才没有使用单点登录进行登录，请立即联系你的管理员。",

@@ -1131,6 +1131,38 @@ describe("env", () => {
 
         expect(await loadAndWarn()).toStrictEqual([]);
       });
+
+      describe("email code sign-in without INITIAL_ADMIN_EMAIL", () => {
+        const emailCodeEnv = {
+          BETTER_AUTH_SECRET,
+          EMAIL_CODE_AUTH_ENABLED: "1",
+          EMAIL_AUTH_DISABLED: "1",
+          PASSWORD_RESET_DISABLED: "1",
+          SES_REGION: "us-east-1",
+          MAIL_FROM: "forms@example.com",
+          INITIAL_ADMIN_EMAIL: undefined,
+        };
+
+        // Not an error: it is the fresh-instance behaviour every other sign-in method has. But with codes,
+        // the only step between a stranger and the owner account of a new instance is their own mailbox.
+        test("warns that any address can claim a fresh instance", async () => {
+          setTestEnv(emailCodeEnv);
+
+          const warnings = await loadAndWarn();
+
+          expect(warnings).toHaveLength(1);
+          expect(warnings[0]).toContain("INITIAL_ADMIN_EMAIL is not set");
+        });
+
+        test.each([
+          ["INITIAL_ADMIN_EMAIL is set", { INITIAL_ADMIN_EMAIL: "owner@example.com" }],
+          ["email code sign-in is off", { EMAIL_CODE_AUTH_ENABLED: undefined }],
+        ])("stays silent when %s", async (_label, overrides) => {
+          setTestEnv({ ...emailCodeEnv, ...overrides });
+
+          expect(await loadAndWarn()).toStrictEqual([]);
+        });
+      });
     });
   });
 
@@ -1169,6 +1201,11 @@ describe("env", () => {
         "EMAIL_CODE_AUTH_ENABLED",
       ],
       ["no sender", { MAIL_FROM: undefined }, "MAIL_FROM"],
+      [
+        "an SMTP mailer without a sender",
+        { SES_REGION: undefined, SMTP_HOST: "smtp.example.com", SMTP_PORT: "587", MAIL_FROM: undefined },
+        "EMAIL_CODE_AUTH_ENABLED",
+      ],
       ["password sign-in left on", { EMAIL_AUTH_DISABLED: undefined }, "EMAIL_AUTH_DISABLED"],
       ["password sign-in explicitly on", { EMAIL_AUTH_DISABLED: "0" }, "EMAIL_AUTH_DISABLED"],
       ["password reset left on", { PASSWORD_RESET_DISABLED: "0" }, "PASSWORD_RESET_DISABLED"],

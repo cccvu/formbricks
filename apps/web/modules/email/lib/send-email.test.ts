@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   finishEmailSendAudit: vi.fn(),
   reportEmailAuditFailure: vi.fn(),
   loggerError: vi.fn(),
+  loggerInfo: vi.fn(),
   sendEmailWithSes: vi.fn(),
   constants: {
     DEBUG: false,
@@ -33,7 +34,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/constants", () => mocks.constants);
-vi.mock("@formbricks/logger", () => ({ logger: { info: vi.fn(), error: mocks.loggerError } }));
+vi.mock("@formbricks/logger", () => ({ logger: { info: mocks.loggerInfo, error: mocks.loggerError } }));
 vi.mock("nodemailer", () => ({
   createTransport: mocks.createTransport,
 }));
@@ -179,7 +180,7 @@ describe("sendEmail SES event publishing", () => {
       mocks.constants.SMTP_PASSWORD = "test-secret";
       mocks.createTransport.mockImplementationOnce((options) => nodemailer.createTransport(options));
 
-      await expect(sendEmail(email)).rejects.toThrow("Incorrect SMTP credentials");
+      await expect(sendEmail(email)).rejects.toThrow("Email could not be sent");
       expect(smtp.commands.some((command) => /^(AUTH|MAIL|RCPT|DATA)\b/i.test(command))).toBe(false);
       expect(smtp.commands.some((command) => /^EHLO\b/i.test(command))).toBe(true);
     } finally {
@@ -290,11 +291,15 @@ describe("sendEmail SES event publishing", () => {
     }
   );
 
-  test("skips unconfigured SMTP without spending any email budget", async () => {
+  test("skips an unconfigured mailer without spending any email budget", async () => {
     mocks.constants.IS_MAILER_CONFIGURED = false;
     expect(await sendEmail(email)).toBe(false);
     expect(mocks.sendMail).not.toHaveBeenCalled();
     expect(mocks.applyEmailRateLimits).not.toHaveBeenCalled();
+    // Names both transports: an SES-only operator must not be sent looking for SMTP settings.
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(
+      "No mailer configured (SES_REGION, or SMTP_HOST and SMTP_PORT), skipping email sending"
+    );
   });
 
   test("charges the email's type, recipient and sender context, and keeps the context out of the message", async () => {
@@ -315,7 +320,7 @@ describe("sendEmail SES event publishing", () => {
 
   test("preserves the existing SMTP failure contract", async () => {
     mocks.sendMail.mockRejectedValue(new Error("SMTP failed"));
-    await expect(sendEmail(email)).rejects.toThrow("Incorrect SMTP credentials");
+    await expect(sendEmail(email)).rejects.toThrow("Email could not be sent");
   });
 
   test("audits before SMTP and treats acceptance separately from delivery", async () => {
@@ -365,7 +370,7 @@ describe("sendEmail SES event publishing", () => {
     });
     mocks.sendMail.mockRejectedValueOnce(failure);
 
-    await expect(sendEmail(email)).rejects.toThrow("Incorrect SMTP credentials");
+    await expect(sendEmail(email)).rejects.toThrow("Email could not be sent");
     expect(mocks.loggerError).toHaveBeenCalledWith(
       { emailType: "invite", event: "email_send_failed", errorCode: "EENVELOPE" },
       "Error in sendEmail"
@@ -437,7 +442,7 @@ describe("sendEmail transport selection", () => {
       })
     );
 
-    await expect(sendEmail(email)).rejects.toThrow("Incorrect SMTP credentials");
+    await expect(sendEmail(email)).rejects.toThrow("Email could not be sent");
     expect(mocks.loggerError).toHaveBeenCalledWith(
       { emailType: "invite", event: "email_send_failed", transport: "ses_api", errorCode: "rejected" },
       "Error in sendEmail"

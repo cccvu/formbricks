@@ -7,6 +7,11 @@ interface SignInCodeEmailProps {
   /** The one-time code, shown exactly as given. */
   readonly code: string;
   readonly validityInMinutes: number;
+  /**
+   * The site the code is for (`app.example.com`). Named as plain text, never as a link, so the reader can
+   * check the address bar against it while the mail still offers nothing to click.
+   */
+  readonly siteHost: string;
   readonly t?: TFunction;
 }
 
@@ -21,6 +26,7 @@ const fontFamily = "'Helvetica Neue', 'Segoe UI', Helvetica, Arial, sans-serif";
 export function SignInCodeEmail({
   code,
   validityInMinutes,
+  siteHost,
   t = mockT,
 }: Readonly<SignInCodeEmailProps>): React.JSX.Element {
   return (
@@ -51,6 +57,9 @@ export function SignInCodeEmail({
           </Text>
           <Text style={{ fontSize: "14px", margin: "0 0 12px" }}>
             {t("emails.sign_in_code_email_expiry", { minutes: String(validityInMinutes) })}
+          </Text>
+          <Text style={{ fontSize: "14px", margin: "0 0 12px" }}>
+            {t("emails.sign_in_code_email_site_notice", { host: siteHost })}
           </Text>
           <Text style={{ fontSize: "14px", margin: 0 }}>
             {t("emails.sign_in_code_email_did_not_request")}

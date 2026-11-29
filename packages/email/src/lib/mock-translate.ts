@@ -152,6 +152,7 @@ const translations: Record<TranslationKey, TranslationValue> = {
     "If you didn't request it, you can ignore this email. Never share this code.",
   "emails.sign_in_code_email_expiry": "This code expires in {minutes} minutes and can be used once.",
   "emails.sign_in_code_email_heading": "Your sign-in code",
+  "emails.sign_in_code_email_site_notice": "Only enter this code on {host}. We will never ask you for it.",
   "emails.sign_in_code_email_subject": "Your sign-in code",
   "emails.sso_sign_in_hint_email_did_not_request":
     "If you did not request this, you can ignore this email. Nothing about your account has changed.",
