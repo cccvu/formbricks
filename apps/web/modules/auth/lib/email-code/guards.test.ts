@@ -1,6 +1,8 @@
 import { APIError } from "better-auth/api";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { logger } from "@formbricks/logger";
 import { ZUserName } from "@formbricks/types/user";
+import { logAuthAttempt, shouldLogAuthFailure } from "@/modules/auth/lib/utils";
 import type { AuthHookContext } from "@/modules/ee/sso/lib/better-auth-hooks";
 import { EMAIL_CODE_SEND_PATH, EMAIL_CODE_SIGN_IN_PATH } from "./constants";
 import {
@@ -13,10 +15,16 @@ import { consumeEmailCodeVerifyQuota } from "./limits";
 import { createEmailOTPBase } from "./plugin";
 import { markEmailCodeSendStart, padEmailCodeSendToFloor, shouldSendEmailCode } from "./send";
 
+const flags = vi.hoisted(() => ({ auditLogEnabled: false }));
+
 vi.mock("@/lib/constants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/constants")>()),
   EMAIL_AUTH_ENABLED: false,
+  get AUDIT_LOG_ENABLED() {
+    return flags.auditLogEnabled;
+  },
 }));
+vi.mock("@/modules/auth/lib/utils", () => ({ logAuthAttempt: vi.fn(), shouldLogAuthFailure: vi.fn() }));
 vi.mock("./limits", () => ({ consumeEmailCodeVerifyQuota: vi.fn() }));
 vi.mock("./send", () => ({
   shouldSendEmailCode: vi.fn(),
@@ -66,7 +74,12 @@ const shape = (error: unknown) => {
   return { status, statusCode, body: JSON.stringify(body) };
 };
 
+/** Lets fire-and-forget work queued by a handler run to completion. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
 beforeEach(() => {
+  flags.auditLogEnabled = false;
+  vi.mocked(shouldLogAuthFailure).mockResolvedValue(true);
   vi.mocked(consumeEmailCodeVerifyQuota).mockResolvedValue(true);
   vi.mocked(shouldSendEmailCode).mockResolvedValue(true);
   vi.mocked(padEmailCodeSendToFloor).mockResolvedValue(undefined);
@@ -144,6 +157,31 @@ describe("emailCodeBeforeHandler", () => {
     expect(padEmailCodeSendToFloor).toHaveBeenCalledOnce();
   });
 
+  // The floor hides which addresses are admitted only if both outcomes count from the same instant. An
+  // admitted send is padded by the mail callback from the start the hook recorded (send.test.ts); a refused
+  // one is padded here. Both must be the request start, before the admission and quota lookups ran.
+  test.each([
+    ["admitted", true],
+    ["refused", false],
+  ])("times an %s send from the request start, not from after the lookups", async (_label, admitted) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_700_000_000_000 });
+    try {
+      const requestStart = Date.now();
+      vi.mocked(shouldSendEmailCode).mockImplementationOnce(async () => {
+        vi.setSystemTime(requestStart + 400); // slow lookups
+        return admitted;
+      });
+      const request = new Request("https://app.example.test/api/auth/email-otp/send-verification-otp");
+      await emailCodeBeforeHandler(hookCtx({ path: EMAIL_CODE_SEND_PATH, body: sendBody, request }));
+
+      expect(markEmailCodeSendStart).toHaveBeenCalledExactlyOnceWith(request, requestStart);
+      if (admitted) expect(padEmailCodeSendToFloor).not.toHaveBeenCalled();
+      else expect(padEmailCodeSendToFloor).toHaveBeenCalledExactlyOnceWith(requestStart);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("checks origin, body and type before deciding anything about the address", async () => {
     await emailCodeBeforeHandler(hookCtx({ path: EMAIL_CODE_SEND_PATH, body: sendBody, origin: null })).catch(
       () => undefined
@@ -166,6 +204,41 @@ describe("emailCodeBeforeHandler", () => {
       hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody })
     ).catch((error: unknown) => error);
     expect(shape(failedClosed)).toEqual(shape(upstreamInvalidOtp()));
+  });
+
+  // Same answer to the caller, but an operator must be able to tell "someone hit the cap" from "nobody can
+  // sign in because Redis is down".
+  test("logs a spent quota as throttled and a Redis failure as unavailable, never the address", async () => {
+    vi.mocked(consumeEmailCodeVerifyQuota).mockResolvedValueOnce(false);
+    await emailCodeBeforeHandler(hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody })).catch(
+      () => undefined
+    );
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ event: "auth_email_code_throttled", stage: "verify" }),
+      expect.any(String)
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+
+    vi.mocked(logger.warn).mockClear();
+    vi.mocked(consumeEmailCodeVerifyQuota).mockRejectedValueOnce(
+      Object.assign(new Error(`connection lost for ${signInBody.email}`), {
+        name: "SocketClosedUnexpectedlyError",
+      })
+    );
+    await emailCodeBeforeHandler(hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody })).catch(
+      () => undefined
+    );
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      {
+        event: "auth_email_code_verify_unavailable",
+        recipientTag: expect.stringMatching(/^[0-9a-f]{32}$/),
+        pool: "shared",
+        errorClass: "SocketClosedUnexpectedlyError",
+      },
+      expect.any(String)
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain("person");
   });
 
   test.each(["/email-otp/verify-email", "/email-otp/reset-password", "/email-otp/some-future-endpoint"])(
@@ -343,6 +416,88 @@ describe("emailCodeAfterHandler", () => {
     const ctx = hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody, returned: { token: null } });
     await emailCodeAfterHandler(ctx);
     expect(ctx.setCookie).not.toHaveBeenCalled();
+  });
+
+  describe("failed sign-in audit", () => {
+    const failedSignIn = (returned: unknown = upstreamInvalidOtp()) =>
+      emailCodeAfterHandler(hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody, returned })).catch(
+        () => undefined
+      );
+
+    test("records a wrong code once, like a failed password sign-in", async () => {
+      flags.auditLogEnabled = true;
+      await failedSignIn();
+      await settle();
+      expect(shouldLogAuthFailure).toHaveBeenCalledExactlyOnceWith(signInBody.email);
+      expect(logAuthAttempt).toHaveBeenCalledExactlyOnceWith(
+        "invalid_otp",
+        "email",
+        "email_code",
+        "unknown",
+        signInBody.email
+      );
+    });
+
+    test("records a burned code under its own reason", async () => {
+      flags.auditLogEnabled = true;
+      await failedSignIn(APIError.from("FORBIDDEN", createEmailOTPBase().$ERROR_CODES.TOO_MANY_ATTEMPTS));
+      await settle();
+      expect(logAuthAttempt).toHaveBeenCalledExactlyOnceWith(
+        "too_many_attempts",
+        "email",
+        "email_code",
+        "unknown",
+        signInBody.email
+      );
+    });
+
+    test("respects the shared failure-audit throttle", async () => {
+      flags.auditLogEnabled = true;
+      vi.mocked(shouldLogAuthFailure).mockResolvedValueOnce(false);
+      await failedSignIn();
+      await settle();
+      expect(logAuthAttempt).not.toHaveBeenCalled();
+    });
+
+    test("does not hold the response for the audit", async () => {
+      flags.auditLogEnabled = true;
+      vi.mocked(shouldLogAuthFailure).mockReturnValueOnce(new Promise(() => undefined));
+      await expect(
+        emailCodeAfterHandler(
+          hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody, returned: upstreamInvalidOtp() })
+        )
+      ).resolves.toBeUndefined();
+    });
+
+    test("never fails the request when the audit does", async () => {
+      flags.auditLogEnabled = true;
+      vi.mocked(shouldLogAuthFailure).mockRejectedValueOnce(new Error("redis down"));
+      await expect(
+        emailCodeAfterHandler(
+          hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody, returned: upstreamInvalidOtp() })
+        )
+      ).resolves.toBeUndefined();
+      await settle();
+      expect(logAuthAttempt).not.toHaveBeenCalled();
+    });
+
+    // Off by default: then not even the throttle's Redis write runs.
+    test("does nothing with audit logging off", async () => {
+      await failedSignIn();
+      await settle();
+      expect(shouldLogAuthFailure).not.toHaveBeenCalled();
+      expect(logAuthAttempt).not.toHaveBeenCalled();
+    });
+
+    test("does nothing on a successful sign-in", async () => {
+      flags.auditLogEnabled = true;
+      await emailCodeAfterHandler(
+        hookCtx({ path: EMAIL_CODE_SIGN_IN_PATH, body: signInBody, newSession: { session: {} } })
+      );
+      await settle();
+      expect(shouldLogAuthFailure).not.toHaveBeenCalled();
+      expect(logAuthAttempt).not.toHaveBeenCalled();
+    });
   });
 
   test("marks the browser as a trusted device for the address after a successful sign-in", async () => {

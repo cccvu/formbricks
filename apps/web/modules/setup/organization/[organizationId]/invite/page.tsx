@@ -20,11 +20,12 @@ interface InvitePageProps {
 export const InvitePage = async (props: InvitePageProps) => {
   const params = await props.params;
   const t = await getTranslate();
-  // Deliberately stricter than the `IS_SMTP_CONFIGURED` exported from lib/constants (host + port only),
-  // despite the shared name: onboarding also wants credentials present before it stops warning. Do not
-  // "de-duplicate" this against that constant — an authenticated relay with `SMTP_AUTHENTICATED=0` is a
-  // valid setup, so importing it would silently drop the warning for a half-configured mailer. The SES API
-  // (SES_REGION) needs no SMTP credentials, so it counts as configured on its own.
+  // Deliberately stricter than `IS_MAILER_CONFIGURED` in lib/constants (SES_REGION, or SMTP host + port
+  // only; its deprecated alias `IS_SMTP_CONFIGURED` shares this local's name): onboarding also wants SMTP
+  // credentials present before it stops warning. Do not "de-duplicate" this against that constant — an
+  // authenticated relay with `SMTP_AUTHENTICATED=0` is a valid setup, so importing it would silently drop
+  // the warning for a half-configured mailer. The SES API (SES_REGION) needs no SMTP credentials, so it
+  // counts as configured on its own.
   const IS_SMTP_CONFIGURED =
     IS_SES_API_CONFIGURED || Boolean(SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASSWORD);
   const session = await getSession();

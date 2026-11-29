@@ -42,6 +42,15 @@ const loadConstants = async () => {
   return await vi.importActual<typeof import("./constants")>("./constants");
 };
 
+/** Constants derived from an exact env, past env.ts's own validation. */
+const loadWithEnv = async (values: Record<string, string | undefined>) => {
+  vi.resetModules();
+  vi.doMock("@/lib/env", () => ({ env: values }));
+  const constants = await vi.importActual<typeof import("./constants")>("./constants");
+  vi.doUnmock("@/lib/env");
+  return constants;
+};
+
 describe("auth secret and URL resolution", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -120,14 +129,6 @@ describe("auth secret and URL resolution", () => {
     // env.ts rejects a blank secret outright (see env.test.ts), so this is the second line of defence,
     // driven through a mocked env because the first one would otherwise stop the case from arising.
     // It keeps the invariant local to the resolution instead of resting on a distant schema.
-    const loadWithEnv = async (values: Record<string, string | undefined>) => {
-      vi.resetModules();
-      vi.doMock("@/lib/env", () => ({ env: values }));
-      const constants = await vi.importActual<typeof import("./constants")>("./constants");
-      vi.doUnmock("@/lib/env");
-      return constants;
-    };
-
     test("an empty BETTER_AUTH_SECRET does not shadow NEXTAUTH_SECRET", async () => {
       const { AUTH_SECRET } = await loadWithEnv({ BETTER_AUTH_SECRET: "", NEXTAUTH_SECRET });
 
@@ -155,5 +156,34 @@ describe("auth secret and URL resolution", () => {
       expect(AUTH_URL).toBe("https://legacy.example.com");
       expect(AUTH_TRUSTED_ORIGINS).toStrictEqual(["https://legacy.example.com"]);
     });
+  });
+});
+
+// `IS_SMTP_CONFIGURED` predates the SES API transport and is kept as an alias of `IS_MAILER_CONFIGURED`
+// for its existing readers, which mean "email can go out". Code that needs SMTP itself reads
+// `IS_SMTP_TRANSPORT_CONFIGURED`.
+describe("mailer configuration", () => {
+  const SES = { SES_REGION: "us-east-1" };
+  const SMTP = { SMTP_HOST: "smtp.example.com", SMTP_PORT: "587" };
+
+  test.each([
+    ["SES only", SES, { ses: true, smtp: false, mailer: true }],
+    ["SMTP only", SMTP, { ses: false, smtp: true, mailer: true }],
+    ["SES and SMTP", { ...SES, ...SMTP }, { ses: true, smtp: true, mailer: true }],
+    [
+      "an SMTP host without a port",
+      { SMTP_HOST: SMTP.SMTP_HOST },
+      { ses: false, smtp: false, mailer: false },
+    ],
+    ["neither", {}, { ses: false, smtp: false, mailer: false }],
+  ])("with %s", async (_label, values, expected) => {
+    const constants = await loadWithEnv(values);
+
+    expect({
+      ses: constants.IS_SES_API_CONFIGURED,
+      smtp: constants.IS_SMTP_TRANSPORT_CONFIGURED,
+      mailer: constants.IS_MAILER_CONFIGURED,
+    }).toStrictEqual(expected);
+    expect(constants.IS_SMTP_CONFIGURED).toBe(expected.mailer);
   });
 });

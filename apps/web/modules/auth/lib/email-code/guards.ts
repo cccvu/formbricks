@@ -5,7 +5,9 @@ import { z } from "zod";
 import { prisma } from "@formbricks/database";
 import { logger } from "@formbricks/logger";
 import { normalizeUserName } from "@formbricks/types/user";
-import { EMAIL_AUTH_ENABLED } from "@/lib/constants";
+import { AUDIT_LOG_ENABLED, EMAIL_AUTH_ENABLED } from "@/lib/constants";
+import { logAuthAttempt, shouldLogAuthFailure } from "@/modules/auth/lib/utils";
+import { UNKNOWN_DATA } from "@/modules/ee/audit-logs/types/audit-log";
 import type { AuthHookContext } from "@/modules/ee/sso/lib/better-auth-hooks";
 import { hasPendingInviteForEmail } from "./admission";
 import {
@@ -20,6 +22,7 @@ import {
 } from "./constants";
 import { getEmailCodePool, setEmailCodeDeviceCookie } from "./device";
 import { type TEmailCodePool, consumeEmailCodeVerifyQuota } from "./limits";
+import { classifyError } from "./log-safe";
 import { markEmailCodeSendStart, padEmailCodeSendToFloor, shouldSendEmailCode } from "./send";
 import { getRecipientTag, normalizeEmail } from "./tokens";
 
@@ -95,12 +98,23 @@ const handleSendBefore = async (ctx: AuthHookContext) => {
   return ctx.json({ success: true });
 };
 
-const consumeVerifyQuotaFailClosed = async (recipientTag: string, pool: TEmailCodePool): Promise<boolean> => {
+/**
+ * `throttled` and `unavailable` get the same answer (a wrong code), but are logged apart: a Redis outage
+ * stops every code sign-in, and an operator must not read it as someone hitting the cap.
+ */
+const consumeVerifyQuotaFailClosed = async (
+  recipientTag: string,
+  pool: TEmailCodePool
+): Promise<"ok" | "throttled" | "unavailable"> => {
   try {
     // Counted BEFORE Better Auth compares the code, so parallel guesses cannot overshoot the cap.
-    return await consumeEmailCodeVerifyQuota(recipientTag, pool);
-  } catch {
-    return false; // Redis down: fail closed.
+    return (await consumeEmailCodeVerifyQuota(recipientTag, pool)) ? "ok" : "throttled";
+  } catch (error) {
+    logger.error(
+      { event: "auth_email_code_verify_unavailable", recipientTag, pool, errorClass: classifyError(error) },
+      "Email code verify quota unavailable"
+    );
+    return "unavailable"; // Redis down: fail closed.
   }
 };
 
@@ -112,13 +126,15 @@ const handleSignInBefore = async (ctx: AuthHookContext): Promise<void> => {
   }
   const recipientTag = getRecipientTag(body.email);
   const pool = getEmailCodePool(ctx, body.email);
-  if (!(await consumeVerifyQuotaFailClosed(recipientTag, pool))) {
+  const quota = await consumeVerifyQuotaFailClosed(recipientTag, pool);
+  if (quota === "ok") return;
+  if (quota === "throttled") {
     logger.warn(
       { event: "auth_email_code_throttled", recipientTag, pool, stage: "verify" },
       "Email code throttled"
     );
-    throw invalidEmailCodeError();
   }
+  throw invalidEmailCodeError();
 };
 
 export const emailCodeBeforeHandler = async (ctx: AuthHookContext) => {
@@ -149,9 +165,22 @@ export const emailCodeBeforeHandler = async (ctx: AuthHookContext) => {
 };
 
 /**
+ * Failed code sign-ins in the audit trail, as `auditFailedAuthAfter` does for passwords: the same
+ * throttle, and the address only ever hashed. Only with audit logging on, since the throttle alone
+ * writes to Redis. Never awaited, so it adds no latency to the response, and never throws.
+ */
+const auditFailedEmailCodeSignIn = (email: string, failureReason: string): void => {
+  if (!AUDIT_LOG_ENABLED) return;
+  void (async () => {
+    if (!(await shouldLogAuthFailure(email))) return;
+    logAuthAttempt(failureReason, "email", "email_code", UNKNOWN_DATA, email);
+  })().catch(() => undefined);
+};
+
+/**
  * `hooks.after` for `/sign-in/email-otp`. Folds "too many attempts" and "expired" into the wrong-code
- * error (both would otherwise say a code exists for the address), logs the outcome, and on success marks
- * this browser as a trusted device for the address.
+ * error (both would otherwise say a code exists for the address), logs and audits the outcome, and on
+ * success marks this browser as a trusted device for the address.
  */
 export const emailCodeAfterHandler = async (ctx: AuthHookContext): Promise<Response | undefined> => {
   if (ctx.path !== EMAIL_CODE_SIGN_IN_PATH) return;
@@ -161,14 +190,12 @@ export const emailCodeAfterHandler = async (ctx: AuthHookContext): Promise<Respo
 
   if (isAPIError(returned)) {
     const code = (returned.body as { code?: unknown } | undefined)?.code;
+    const reason = typeof code === "string" ? code : returned.status;
     logger.info(
-      {
-        event: "auth_email_code_verify_failed",
-        recipientTag,
-        reason: typeof code === "string" ? code : returned.status,
-      },
+      { event: "auth_email_code_verify_failed", recipientTag, reason },
       "Email code sign-in failed"
     );
+    if (email) auditFailedEmailCodeSignIn(email, String(reason).toLowerCase());
     if (code !== "TOO_MANY_ATTEMPTS" && code !== "OTP_EXPIRED") return;
     const error = invalidEmailCodeError();
     // Over HTTP, Better Auth keeps the status of the error the endpoint threw when an after hook replaces
