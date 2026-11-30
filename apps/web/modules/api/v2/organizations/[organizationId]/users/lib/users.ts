@@ -6,6 +6,7 @@ import { reconcileOrganizationMembership } from "@/lib/authzed/organization-memb
 import { runPostCommitProjection } from "@/lib/authzed/projection-boundary";
 import { reconcileTeamWorkspaceRelationships } from "@/lib/authzed/team-workspace";
 import { lockUserActiveState, reactivateLockedUser } from "@/lib/user/reactivation";
+import { normalizeEmailForComparison } from "@/lib/utils/email";
 import { isUniqueConstraintError } from "@/lib/utils/prisma-constraint";
 import { getUsersQuery } from "@/modules/api/v2/organizations/[organizationId]/users/lib/utils";
 import {
@@ -101,7 +102,9 @@ export const createUser = async (
 
     const prismaData: Prisma.UserCreateInput = {
       name,
-      email,
+      // Stored the way sign-in looks it up, so the account can sign in and `email`'s unique
+      // constraint also rejects the same address in other letter case.
+      email: normalizeEmailForComparison(email),
       isActive: isActive,
       memberships: {
         create: {
@@ -243,10 +246,11 @@ export const updateUser = async (
     // Restrict the lookup to a user with a membership in the authenticated organization,
     // and scope teamUsers to teams that belong to the same organization. Looking up by
     // email alone would surface users from other organizations and allow mutations to
-    // their global fields and team memberships.
+    // their global fields and team memberships. The email is matched the same way as in
+    // `getMembershipRoleByEmail`, so the route's permission check and this update find the same user.
     const existingUser = await prisma.user.findFirst({
       where: {
-        email,
+        email: normalizeEmailForComparison(email),
         memberships: { some: { organizationId } },
       },
       include: {

@@ -4,6 +4,7 @@ import { OperationNotAllowedError, ValidationError } from "@formbricks/types/err
 import { TOrganizationRole } from "@formbricks/types/memberships";
 import { USER_MANAGEMENT_MINIMUM_ROLE } from "@/lib/constants";
 import { getUserManagementAccess } from "@/lib/membership/utils";
+import { normalizeEmailForComparison } from "@/lib/utils/email";
 import { buildCommonFilterQuery, pickCommonFilter } from "@/modules/api/v2/management/lib/utils";
 import { TGetUsersFilter } from "@/modules/api/v2/organizations/[organizationId]/users/types/users";
 import { assertCanAssignRole } from "@/modules/ee/role-management/lib/permission";
@@ -81,7 +82,8 @@ export const getApiKeyCreatorRole = async (
 
 /**
  * Resolves the target user's current role in the organization by email. Returns null when the
- * user doesn't exist or has no membership in the organization.
+ * user doesn't exist or has no membership in the organization. The email must be matched exactly
+ * as `updateUser` matches it, or this check and the update could resolve different users.
  */
 export const getMembershipRoleByEmail = async (
   email: string,
@@ -90,7 +92,7 @@ export const getMembershipRoleByEmail = async (
   const membership = await prisma.membership.findFirst({
     where: {
       organizationId,
-      user: { email },
+      user: { email: normalizeEmailForComparison(email) },
     },
     select: { role: true },
   });

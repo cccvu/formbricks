@@ -159,6 +159,14 @@ describe("Users Lib", () => {
       }
     });
 
+    test("stores the email lower-cased, as sign-in looks it up", async () => {
+      vi.mocked(prisma.user.create).mockResolvedValueOnce(mockUser as never);
+
+      await createUser({ name: "Test User", email: " Test.User@Example.COM ", role: "member" }, "org456");
+
+      expect(vi.mocked(prisma.user.create).mock.calls[0][0].data.email).toBe("test.user@example.com");
+    });
+
     test("returns internal_server_error if creation fails", async () => {
       (prisma.user.create as any).mockRejectedValueOnce(new Error("Create error"));
       const result = await createUser({ name: "fail", email: "fail@example.com", role: "manager" }, "org456");
@@ -271,6 +279,17 @@ describe("Users Lib", () => {
       });
       // No write should happen when the user is not in the caller's organization.
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    test("looks the user up by the lower-cased email, as they are stored", async () => {
+      vi.mocked(prisma.user.findFirst).mockResolvedValueOnce(null);
+
+      await updateUser({ email: " Outsider@Example.COM " }, "org456");
+
+      expect(vi.mocked(prisma.user.findFirst).mock.calls[0]?.[0]?.where).toEqual({
+        email: "outsider@example.com",
+        memberships: { some: { organizationId: "org456" } },
+      });
     });
 
     test("only loads teamUsers for the authenticated organization", async () => {

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { FORMBRICKS_ORGANIZATION_ID_COOKIE, FORMBRICKS_WORKSPACE_ID_COOKIE } from "@/lib/localStorage";
+import {
+  FORMBRICKS_ORGANIZATION_ID_COOKIE,
+  FORMBRICKS_WORKSPACE_ID_COOKIE,
+} from "@/lib/active-context-cookies";
 import {
   getActiveOrganizationIdForUser,
   getActiveWorkspaceIdForUser,
@@ -15,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   cookieGet: vi.fn(),
 }));
 
+vi.mock("@/modules/auth/lib/auth-cookies", () => ({ USE_SECURE_COOKIES: false }));
 vi.mock("next/headers", () => ({
   cookies: () => Promise.resolve({ get: (name: string) => mocks.cookieGet(name) }),
 }));

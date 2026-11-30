@@ -28,6 +28,8 @@ vi.mock("@/modules/auth/lib/session", () => ({
   getSession: (...args: unknown[]) => mocks.getSession(...args),
 }));
 vi.mock("@/lib/constants", () => ({ IS_FORMBRICKS_CLOUD: true, IS_DEVELOPMENT: false }));
+// Pins the cookie scheme, so the cookie names below do not depend on the local `.env`.
+vi.mock("@/modules/auth/lib/auth-cookies", () => ({ USE_SECURE_COOKIES: false }));
 vi.mock("@/lib/getPublicUrl", () => ({ getPublicDomain: () => mocks.getPublicDomain() }));
 vi.mock("@/app/(app)/workspaces/[workspaceId]/lib/organization", () => ({
   getOrganizationsByUserId: (...a: unknown[]) => mocks.getOrganizationsByUserId(...a),

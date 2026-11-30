@@ -3,8 +3,13 @@ import { v4 as uuidv4 } from "uuid";
 import { logger } from "@formbricks/logger";
 import { isPublicDomainConfigured, isRequestFromPublicDomain } from "@/app/middleware/domain-utils";
 import { isAuthProtectedRoute, isRouteAllowedForDomain } from "@/app/middleware/endpoint-validator";
+import {
+  ACTIVE_CONTEXT_COOKIE_CLEAR_OPTIONS,
+  ACTIVE_CONTEXT_COOKIE_OPTIONS,
+  FORMBRICKS_ORGANIZATION_ID_COOKIE,
+  FORMBRICKS_WORKSPACE_ID_COOKIE,
+} from "@/lib/active-context-cookies";
 import { TRUSTED_PROXY_HOP_COUNT, WEBAPP_URL } from "@/lib/constants";
-import { FORMBRICKS_ORGANIZATION_ID_COOKIE, FORMBRICKS_WORKSPACE_ID_COOKIE } from "@/lib/localStorage";
 import { FORMBRICKS_CLIENT_IP_HEADER, resolveClientIp } from "@/lib/utils/client-ip";
 import { stripInvalidCookiePairs } from "@/lib/utils/cookie-header";
 import { getValidatedCallbackUrl } from "@/lib/utils/url";
@@ -191,13 +196,6 @@ export const proxy = async (originalRequest: NextRequest) => {
   return nextResponseWithCustomHeader;
 };
 
-const ACTIVE_CONTEXT_COOKIE_OPTIONS = {
-  path: "/",
-  sameSite: "lax",
-  httpOnly: true,
-  maxAge: 60 * 60 * 24 * 365,
-} as const;
-
 /**
  * Records where the user is so account settings (which carry no organization in the URL) render the
  * organization the user is in. A workspace visit stores the workspace and drops the organization
@@ -217,7 +215,10 @@ const rememberActiveContext = (request: NextRequest, response: NextResponse): vo
       response.cookies.set(FORMBRICKS_WORKSPACE_ID_COOKIE, workspaceId, ACTIVE_CONTEXT_COOKIE_OPTIONS);
     }
     if (request.cookies.has(FORMBRICKS_ORGANIZATION_ID_COOKIE)) {
-      response.cookies.delete(FORMBRICKS_ORGANIZATION_ID_COOKIE);
+      response.cookies.delete({
+        name: FORMBRICKS_ORGANIZATION_ID_COOKIE,
+        ...ACTIVE_CONTEXT_COOKIE_CLEAR_OPTIONS,
+      });
     }
     return;
   }
