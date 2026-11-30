@@ -715,17 +715,31 @@ const ACTIVATION_TRIGGERS = {
   saveAndClose: "Save & Close",
 } as const;
 
+// Where every activation lands: `?success=true` after activating, `?scheduled=true` after scheduling.
+const SURVEY_SUMMARY_URL = /\/workspaces\/[^/]+\/surveys\/[^/]+\/summary(\?.*)?$/;
+// Matches the per-test timeout in playwright.config.ts. Publishing the 13-element survey is the slowest
+// step in the suite; a shorter budget would turn a slow-but-passing run red.
+const ACTIVATION_TIMEOUT_MS = 120_000;
+
 /**
  * Activates (or schedules) the survey open in the editor.
  *
- * Survey visibility is enforced in the E2E run, so a survey a person creates starts restricted and the
- * editor asks "Who can view this survey in your workspace?" before it goes active. Nothing is
- * preselected there, so this answers "Visible to {workspace}" — the state every spec other than
- * survey-visibility.spec.ts expects, and the one webhooks, integrations and other members need. The
- * dialog is required, not optional: a survey that skips it has not started restricted, which is itself
- * a regression.
+ * Where survey visibility can be managed, a survey a person creates starts restricted: the editor shows
+ * "Collaborate" and asks "Who can view this survey in your workspace?" before the survey goes active.
+ * Nothing is preselected there, so this answers "Visible to {workspace}" — the state every spec other
+ * than survey-visibility.spec.ts expects, and the one webhooks, integrations and other members need.
+ * There the dialog is required, not optional: a survey that skips it has not started restricted, which
+ * is itself a regression.
  *
- * Returns once the dialog has closed; callers wait for the navigation they expect.
+ * Where visibility cannot be managed (an instance without that entitlement), the editor renders neither
+ * "Collaborate" nor the dialog and activates straight away, so this waits for the summary page.
+ *
+ * The two cases are told apart by "Collaborate", read before the click: the editor renders it and the
+ * dialog from the same condition, in the same render as the trigger, and an open modal dialog would
+ * hide it from role queries.
+ *
+ * Returns once the dialog has closed, or, without a dialog, once the summary page is reached. Callers
+ * may still wait for the navigation they expect.
  */
 export const activateSurvey = async (
   page: Page,
@@ -733,17 +747,46 @@ export const activateSurvey = async (
 ) => {
   const trigger = page.getByRole("button", { name: ACTIVATION_TRIGGERS[via], exact: true });
   await expect(trigger).toBeEnabled();
+  const asksWhoCanView = await page.getByRole("button", { name: "Collaborate", exact: true }).isVisible();
   await trigger.click({ noWaitAfter: true });
   const actionName = via === "schedule" ? "Schedule survey" : "Activate";
 
-  // The editor validates before it opens the dialog and reports a problem only through a toast, so
-  // wait for whichever comes first and fail with the editor's own message rather than a locator timeout.
   const dialog = page.getByRole("dialog", { name: "Who can view this survey in your workspace?" });
   const errorToast = errorToastsOf(page).first();
-  await expect(dialog.or(errorToast).first()).toBeVisible();
-  if (await errorToast.isVisible()) {
-    throw new Error(`${actionName} was rejected by the editor: ${(await errorToast.innerText()).trim()}`);
+  const rejection = async () =>
+    new Error(`${actionName} was rejected by the editor: ${(await errorToast.innerText()).trim()}`);
+
+  if (!asksWhoCanView) {
+    // The editor validates inside the activation here, so its verdict is the summary page or a toast.
+    // Every leg settles to a value, so the waits that lose the race cannot reject unhandled later.
+    const outcome = await Promise.race([
+      page.waitForURL(SURVEY_SUMMARY_URL, { timeout: ACTIVATION_TIMEOUT_MS }).then(
+        () => "activated" as const,
+        () => "stuck" as const
+      ),
+      errorToast.waitFor({ timeout: ACTIVATION_TIMEOUT_MS }).then(
+        () => "rejected" as const,
+        () => "stuck" as const
+      ),
+      dialog.waitFor({ timeout: ACTIVATION_TIMEOUT_MS }).then(
+        () => "asked" as const,
+        () => "stuck" as const
+      ),
+    ]);
+    if (outcome === "activated") return;
+    if (outcome === "rejected") throw await rejection();
+    if (outcome === "asked") {
+      throw new Error(
+        `${actionName} asked who can view the survey, but the editor showed no Collaborate button`
+      );
+    }
+    throw new Error(`${actionName} did not reach the survey summary, and the editor reported no error`);
   }
+
+  // The editor validates before it opens the dialog and reports a problem only through a toast, so
+  // wait for whichever comes first and fail with the editor's own message rather than a locator timeout.
+  await expect(dialog.or(errorToast).first()).toBeVisible();
+  if (await errorToast.isVisible()) throw await rejection();
 
   await dialog.getByRole("radio", { name: /^Visible to / }).check();
   await dialog.getByRole("button", { name: actionName, exact: true }).click({ noWaitAfter: true });
@@ -761,17 +804,12 @@ export const activateSurvey = async (
  * one.
  */
 export const publishSurvey = async (page: Page): Promise<void> => {
-  // Matches the per-test timeout in playwright.config.ts, and the `waitForURL` timeout every call
-  // site used before this helper existed. Publishing the 13-element survey is the slowest step in
-  // the suite; a shorter budget would turn a slow-but-passing run red.
-  const publishTimeoutMs = 120000;
-  const summaryUrl = /\/workspaces\/[^/]+\/surveys\/[^/]+\/summary(\?.*)?$/;
   const errorToasts = errorToastsOf(page);
 
   await activateSurvey(page);
 
   const navigated = page
-    .waitForURL(summaryUrl, { timeout: publishTimeoutMs })
+    .waitForURL(SURVEY_SUMMARY_URL, { timeout: ACTIVATION_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
 
@@ -798,7 +836,7 @@ export const publishSurvey = async (page: Page): Promise<void> => {
       : "No validation toast was shown, so this is a slow publish rather than a rejected one";
 
   throw new Error(
-    `Publish did not reach the summary page within ${publishTimeoutMs}ms. ${reported} (url: ${page.url()})`
+    `Publish did not reach the summary page within ${ACTIVATION_TIMEOUT_MS}ms. ${reported} (url: ${page.url()})`
   );
 };
 
