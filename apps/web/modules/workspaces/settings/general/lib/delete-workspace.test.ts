@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   AuthorizationError,
   InvalidInputError,
@@ -21,6 +21,11 @@ const mocks = vi.hoisted(() => ({
   cookieSet: vi.fn(),
   cookieDelete: vi.fn(),
 }));
+
+// Pins the cookie scheme, so the cookie names asserted below do not depend on the local `.env`.
+const authCookiesMock = vi.hoisted(() => ({ USE_SECURE_COOKIES: false }));
+
+vi.mock("@/modules/auth/lib/auth-cookies", () => authCookiesMock);
 
 vi.mock("next/headers", () => ({
   cookies: () => Promise.resolve({ set: mocks.cookieSet, delete: mocks.cookieDelete }),
@@ -133,7 +138,7 @@ describe("deleteWorkspaceWithConfirmation", () => {
     expect(mocks.cookieSet).toHaveBeenCalledWith(
       "formbricks-workspace-id",
       remainingWorkspace.id,
-      expect.objectContaining({ path: "/", httpOnly: true })
+      expect.objectContaining({ path: "/", httpOnly: true, secure: false })
     );
     expect(mocks.cookieDelete).not.toHaveBeenCalled();
   });
@@ -143,7 +148,11 @@ describe("deleteWorkspaceWithConfirmation", () => {
 
     const result = await callDeleteWorkspaceWithConfirmation();
 
-    expect(mocks.cookieDelete).toHaveBeenCalledWith("formbricks-workspace-id");
+    expect(mocks.cookieDelete).toHaveBeenCalledWith({
+      name: "formbricks-workspace-id",
+      path: "/",
+      secure: false,
+    });
     expect(mocks.cookieSet).not.toHaveBeenCalled();
     expect(result.destination).toEqual({ workspaceId: null, path: "/" });
   });
@@ -164,8 +173,55 @@ describe("deleteWorkspaceWithConfirmation", () => {
 
     // Otherwise the cookie keeps naming the workspace we just deleted, disagreeing with the "/"
     // destination we return.
-    expect(mocks.cookieDelete).toHaveBeenCalledWith("formbricks-workspace-id");
+    expect(mocks.cookieDelete).toHaveBeenCalledWith({
+      name: "formbricks-workspace-id",
+      path: "/",
+      secure: false,
+    });
     expect(mocks.cookieSet).not.toHaveBeenCalled();
+  });
+
+  describe("over HTTPS", () => {
+    let deleteOverHttps: typeof deleteWorkspaceWithConfirmation;
+
+    beforeAll(async () => {
+      authCookiesMock.USE_SECURE_COOKIES = true;
+      vi.resetModules();
+      ({ deleteWorkspaceWithConfirmation: deleteOverHttps } = await import("./delete-workspace"));
+    });
+
+    afterAll(() => {
+      authCookiesMock.USE_SECURE_COOKIES = false;
+    });
+
+    const deleteWorkspace = () =>
+      deleteOverHttps({
+        input: { workspaceId: baseWorkspace.id, confirmationName: baseWorkspace.name },
+        userId,
+        auditLoggingCtx: {},
+      });
+
+    test("sets the __Host- workspace cookie with Secure", async () => {
+      await deleteWorkspace();
+
+      expect(mocks.cookieSet).toHaveBeenCalledWith(
+        "__Host-formbricks-workspace-id",
+        remainingWorkspace.id,
+        expect.objectContaining({ path: "/", httpOnly: true, secure: true })
+      );
+    });
+
+    test("clears the __Host- workspace cookie with Secure and Path=/, or the browser would ignore it", async () => {
+      mocks.getPostDeletionDestination.mockResolvedValueOnce({ workspaceId: null, path: "/" });
+
+      await deleteWorkspace();
+
+      expect(mocks.cookieDelete).toHaveBeenCalledWith({
+        name: "__Host-formbricks-workspace-id",
+        path: "/",
+        secure: true,
+      });
+    });
   });
 
   test("still returns the destination when persisting the cookie fails", async () => {

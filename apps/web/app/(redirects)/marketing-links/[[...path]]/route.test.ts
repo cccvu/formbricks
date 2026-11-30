@@ -13,6 +13,8 @@ vi.mock("@/lib/constants", async (importOriginal) => ({
   IS_FORMBRICKS_CLOUD: true,
 }));
 vi.mock("@/modules/auth/lib/session", () => ({ getSession: () => mocks.getSession() }));
+// Pins the cookie scheme, so the cookie names below do not depend on the local `.env`.
+vi.mock("@/modules/auth/lib/auth-cookies", () => ({ USE_SECURE_COOKIES: false }));
 vi.mock("next/headers", async () => (await import("./__mocks__/marketing-links.mock")).mockCookiesModule());
 vi.mock("@/app/(app)/workspaces/[workspaceId]/lib/organization", async () =>
   (await import("./__mocks__/marketing-links.mock")).mockOrganizationModule()

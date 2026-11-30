@@ -1,6 +1,6 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { FORMBRICKS_CLIENT_IP_HEADER } from "@/lib/utils/client-ip";
 import { INGEST_REQUEST_BODY_LIMIT_BYTES, config, proxy } from "./proxy";
 
@@ -11,6 +11,11 @@ const { mockGetProxySession, mockIsPublicDomainConfigured, mockIsRequestFromPubl
     mockIsRequestFromPublicDomain: vi.fn(),
   })
 );
+
+// Pins the cookie scheme, so the cookie names asserted below do not depend on the local `.env`.
+const authCookiesMock = vi.hoisted(() => ({ USE_SECURE_COOKIES: false }));
+
+vi.mock("@/modules/auth/lib/auth-cookies", () => authCookiesMock);
 
 vi.mock("@/modules/auth/lib/proxy-session", () => ({
   getProxySession: mockGetProxySession,
@@ -330,6 +335,97 @@ describe("proxy", () => {
       const organizationResponse = await proxy(organizationVisit);
 
       expect(organizationResponse.cookies.get("formbricks-organization-id")?.value).toBe("org-1");
+    });
+  });
+
+  describe("active-context cookies over HTTPS", () => {
+    // A sibling subdomain can set a `Domain=` cookie under a plain name, but never a `__Host-` one.
+    let httpsProxy: typeof proxy;
+
+    beforeAll(async () => {
+      authCookiesMock.USE_SECURE_COOKIES = true;
+      vi.resetModules();
+      ({ proxy: httpsProxy } = await import("./proxy"));
+    });
+
+    afterAll(() => {
+      authCookiesMock.USE_SECURE_COOKIES = false;
+    });
+
+    const setCookieAttributes = (response: Response, name: string) =>
+      response.headers
+        .getSetCookie()
+        .find((cookie) => cookie.startsWith(`${name}=`))
+        ?.split("; ");
+
+    test("sets the workspace cookie under a __Host- name with Secure and Path=/", async () => {
+      mockGetProxySession.mockResolvedValue(null);
+
+      const response = await httpsProxy(new NextRequest("https://localhost:3000/workspaces/ws-1/surveys"));
+
+      const attributes = setCookieAttributes(response, "__Host-formbricks-workspace-id");
+      expect(attributes?.[0]).toBe("__Host-formbricks-workspace-id=ws-1");
+      expect(attributes).toEqual(expect.arrayContaining(["Path=/", "Secure", "HttpOnly", "SameSite=lax"]));
+      expect(attributes?.some((attribute) => attribute.startsWith("Domain="))).toBe(false);
+      expect(setCookieAttributes(response, "formbricks-workspace-id")).toBeUndefined();
+    });
+
+    test("sets the organization cookie under a __Host- name with Secure and Path=/", async () => {
+      mockGetProxySession.mockResolvedValue(null);
+
+      const response = await httpsProxy(
+        new NextRequest("https://localhost:3000/organizations/org-1/landing")
+      );
+
+      const attributes = setCookieAttributes(response, "__Host-formbricks-organization-id");
+      expect(attributes?.[0]).toBe("__Host-formbricks-organization-id=org-1");
+      expect(attributes).toEqual(expect.arrayContaining(["Path=/", "Secure", "HttpOnly", "SameSite=lax"]));
+    });
+
+    test("clears the organization cookie with Secure and Path=/, or the browser would ignore the clear", async () => {
+      mockGetProxySession.mockResolvedValue(null);
+
+      const request = new NextRequest("https://localhost:3000/workspaces/ws-1/surveys");
+      request.cookies.set("__Host-formbricks-organization-id", "org-2");
+
+      const response = await httpsProxy(request);
+
+      const attributes = setCookieAttributes(response, "__Host-formbricks-organization-id");
+      expect(attributes?.[0]).toBe("__Host-formbricks-organization-id=");
+      expect(attributes).toEqual(
+        expect.arrayContaining(["Path=/", "Secure", "Expires=Thu, 01 Jan 1970 00:00:00 GMT"])
+      );
+    });
+
+    test("ignores the unprefixed cookies: their value is not trusted and they are not cleared", async () => {
+      mockGetProxySession.mockResolvedValue(null);
+
+      // The value a sibling subdomain could plant must not stand in for the current cookie.
+      const request = new NextRequest("https://localhost:3000/workspaces/ws-1/surveys");
+      request.cookies.set("formbricks-workspace-id", "ws-1");
+      request.cookies.set("formbricks-organization-id", "org-2");
+
+      const response = await httpsProxy(request);
+
+      expect(setCookieAttributes(response, "__Host-formbricks-workspace-id")?.[0]).toBe(
+        "__Host-formbricks-workspace-id=ws-1"
+      );
+      expect(response.headers.getSetCookie()).toHaveLength(1);
+    });
+
+    test("writes no cookie on a server action", async () => {
+      mockGetProxySession.mockResolvedValue(null);
+
+      const request = new NextRequest("https://localhost:3000/workspaces/ws-1/surveys", {
+        method: "POST",
+        headers: { "next-action": "server-action-id" },
+      });
+      request.cookies.set("__Host-formbricks-workspace-id", "ws-stale");
+      request.cookies.set("__Host-formbricks-organization-id", "org-1");
+
+      const response = await httpsProxy(request);
+
+      expect(response.headers.get("set-cookie")).toBeNull();
     });
   });
 

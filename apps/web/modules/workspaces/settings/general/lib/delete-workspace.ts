@@ -3,8 +3,12 @@ import { z } from "zod";
 import { logger } from "@formbricks/logger";
 import { ZId } from "@formbricks/types/common";
 import { InvalidInputError, ResourceNotFoundError } from "@formbricks/types/errors";
+import {
+  ACTIVE_CONTEXT_COOKIE_CLEAR_OPTIONS,
+  ACTIVE_CONTEXT_COOKIE_OPTIONS,
+  FORMBRICKS_WORKSPACE_ID_COOKIE,
+} from "@/lib/active-context-cookies";
 import { assertCan } from "@/lib/authorization";
-import { FORMBRICKS_WORKSPACE_ID_COOKIE } from "@/lib/localStorage";
 import { getWorkspace, getWorkspaces } from "@/lib/workspace/service";
 import { deleteWorkspaceIfNotLast } from "@/modules/workspaces/settings/lib/workspace";
 import {
@@ -74,14 +78,9 @@ const rememberActiveWorkspace = async (workspaceId: string | null) => {
   const cookieStore = await cookies();
 
   if (workspaceId) {
-    cookieStore.set(FORMBRICKS_WORKSPACE_ID_COOKIE, workspaceId, {
-      path: "/",
-      sameSite: "lax",
-      httpOnly: true,
-      maxAge: 60 * 60 * 24 * 365,
-    });
+    cookieStore.set(FORMBRICKS_WORKSPACE_ID_COOKIE, workspaceId, ACTIVE_CONTEXT_COOKIE_OPTIONS);
   } else {
-    cookieStore.delete(FORMBRICKS_WORKSPACE_ID_COOKIE);
+    cookieStore.delete({ name: FORMBRICKS_WORKSPACE_ID_COOKIE, ...ACTIVE_CONTEXT_COOKIE_CLEAR_OPTIONS });
   }
 };
 

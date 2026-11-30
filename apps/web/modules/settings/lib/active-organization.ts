@@ -2,7 +2,10 @@ import "server-only";
 import { cookies } from "next/headers";
 import { getOrganizationsByUserId } from "@/app/(app)/workspaces/[workspaceId]/lib/organization";
 import { getWorkspacesByUserId } from "@/app/(app)/workspaces/[workspaceId]/lib/workspace";
-import { FORMBRICKS_ORGANIZATION_ID_COOKIE, FORMBRICKS_WORKSPACE_ID_COOKIE } from "@/lib/localStorage";
+import {
+  FORMBRICKS_ORGANIZATION_ID_COOKIE,
+  FORMBRICKS_WORKSPACE_ID_COOKIE,
+} from "@/lib/active-context-cookies";
 import { getWorkspace } from "@/lib/workspace/service";
 import { listDashboardViewerOrganizations } from "@/modules/ee/analysis/lib/dashboard-viewer-access";
 
