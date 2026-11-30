@@ -147,6 +147,17 @@ describe("getMembershipRoleByEmail", () => {
     expect(result).toBe("owner");
   });
 
+  test("looks the user up by the lower-cased address, as they are stored", async () => {
+    vi.mocked(prisma.membership.findFirst).mockResolvedValueOnce({ role: "owner" } as never);
+
+    await getMembershipRoleByEmail(" Owner@Example.COM ", "org123");
+
+    expect(prisma.membership.findFirst).toHaveBeenCalledWith({
+      where: { organizationId: "org123", user: { email: "owner@example.com" } },
+      select: { role: true },
+    });
+  });
+
   test("returns null when the user has no membership in the organization", async () => {
     vi.mocked(prisma.membership.findFirst).mockResolvedValueOnce(null as any);
 

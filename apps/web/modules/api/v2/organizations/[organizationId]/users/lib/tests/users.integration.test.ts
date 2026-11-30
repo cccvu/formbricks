@@ -3,6 +3,7 @@ import { prisma } from "@formbricks/database";
 import { resetDb } from "@/integration/reset-db";
 import type { TUserInput } from "../../types/users";
 import { createUser, updateUser } from "../users";
+import { getMembershipRoleByEmail } from "../utils";
 
 /**
  * End-to-end (service + real Postgres) smoke test for the ENG-1801 regression: a duplicate-email
@@ -272,5 +273,98 @@ describe("updateUser on a user who belongs to several organizations vs real Post
     expect(result.ok).toBe(true);
     const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(after).toMatchObject({ name: "Renamed", isActive: false });
+  });
+});
+
+describe("email letter case vs real Postgres", () => {
+  /**
+   * `User.email` is unique as exact text, and sign-in looks users up by the lower-cased address. So this
+   * API stores addresses lower-cased, and the PATCH guard (`getMembershipRoleByEmail`) and `updateUser`
+   * must find the same row for any spelling: if they disagreed, a key whose creator may not touch an
+   * owner could pass the guard (no role found) and still update the owner.
+   */
+  test("a mixed-case address is stored lower-cased", async () => {
+    const org = await prisma.organization.create({ data: { name: "Case Org" } });
+
+    const result = await createUser(
+      { name: "Mixed", email: "Mixed.Case@Example.COM", role: "member" } as TUserInput,
+      org.id
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.email).toBe("mixed.case@example.com");
+    const stored = await prisma.user.findMany({ select: { email: true } });
+    expect(stored).toEqual([{ email: "mixed.case@example.com" }]);
+  });
+
+  test("the same address in other letters is a conflict, not a second account", async () => {
+    const org = await prisma.organization.create({ data: { name: "Case Org" } });
+
+    const first = await createUser(
+      { name: "First", email: "person@example.com", role: "member" } as TUserInput,
+      org.id
+    );
+    const second = await createUser(
+      { name: "Second", email: "Person@Example.com", role: "member" } as TUserInput,
+      org.id
+    );
+
+    expect(first.ok).toBe(true);
+    expect(second).toMatchObject({ ok: false, error: { type: "conflict" } });
+    expect(
+      await prisma.user.count({ where: { email: { equals: "person@example.com", mode: "insensitive" } } })
+    ).toBe(1);
+  });
+
+  test("the guard and the update find the same user for a mixed-case address", async () => {
+    const org = await prisma.organization.create({ data: { name: "Case Org" } });
+    const created = await createUser(
+      { name: "Owner", email: "owner@example.com", role: "owner" } as TUserInput,
+      org.id
+    );
+    await createUser(
+      { name: "Other", email: "other-owner@example.com", role: "owner" } as TUserInput,
+      org.id
+    );
+    if (!created.ok) throw new Error("setup failed");
+
+    expect(await getMembershipRoleByEmail("Owner@Example.COM", org.id)).toBe("owner");
+    const updated = await updateUser({ email: "Owner@Example.COM", role: "member" }, org.id);
+
+    expect(updated).toMatchObject({ ok: true, data: { id: created.data.id, role: "member" } });
+  });
+
+  test("a legacy row stored with capitals is found by neither the guard nor the update", async () => {
+    const org = await prisma.organization.create({ data: { name: "Case Org" } });
+    const legacy = await prisma.user.create({
+      data: { name: "Legacy", email: "Legacy.Owner@Example.com", isActive: true },
+    });
+    await prisma.membership.create({
+      data: { userId: legacy.id, organizationId: org.id, role: "owner", accepted: true },
+    });
+
+    for (const email of ["Legacy.Owner@Example.com", "legacy.owner@example.com"]) {
+      expect(await getMembershipRoleByEmail(email, org.id)).toBeNull();
+      expect(await updateUser({ email, isActive: false }, org.id)).toMatchObject({
+        ok: false,
+        error: { type: "not_found" },
+      });
+    }
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: legacy.id } })).isActive).toBe(true);
+
+    // With a lower-cased twin beside it, both resolve the twin, never the legacy owner.
+    const twin = await prisma.user.create({
+      data: { name: "Twin", email: "legacy.owner@example.com", isActive: true },
+    });
+    await prisma.membership.create({
+      data: { userId: twin.id, organizationId: org.id, role: "member", accepted: true },
+    });
+
+    expect(await getMembershipRoleByEmail("Legacy.Owner@Example.com", org.id)).toBe("member");
+    expect(await updateUser({ email: "Legacy.Owner@Example.com", name: "Renamed" }, org.id)).toMatchObject({
+      ok: true,
+      data: { id: twin.id },
+    });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: legacy.id } })).name).toBe("Legacy");
   });
 });
