@@ -237,8 +237,22 @@ overrides:
   # (saml/x509.js), so most of these are not reachable, but the pin keeps the tree clean.
   # load-bearing: @boxyhq/saml-jackson resolves 1.3.3, still vulnerable (GHSA-2328-f5f3-gj25 + GHSA-5m6q-g25r-mvwx).
   node-forge: 1.4.1
+  # GHSA-qmhq-mh7j-xr7c (CVE-2026-126837): mongodb's SRV record validation can redirect connections to a
+  # host outside the expected domain; patched in 7.8.0. GHSA-77w5-j825-v4qm (CVE-2026-119179): after an
+  # operation timeout a pooled connection can hand one caller another caller's reply; patched in 6.22.0 /
+  # 7.8.0. 7.8.0 is the lowest 7.x release closing both. Jackson runs with `engine: "sql"`, so the driver
+  # is loaded but never connects.
+  # load-bearing: @boxyhq/saml-jackson 26.2.0 pins mongodb 7.1.0 exactly (also an optional peer of
+  # @better-auth/mongo-adapter). Drop once @boxyhq/saml-jackson depends on mongodb >=7.8.0.
+  mongodb: 7.8.0
   # Webpack / linting / schema validation chains.
   minimatch@10: 10.2.5 # GHSA-7r86-cg39-jmmj + GHSA-23c5-xmqv-rm74: 10.0.0–10.2.2 vulnerable, patched in 10.2.3. load-bearing: @microsoft/api-extractor pins 10.2.1.
+  # GHSA-ghv9-86vm-4v8m (CVE-2026-137199), GHSA-w3gc-668g-rf8f (CVE-2026-137197) and GHSA-m6qr-m48x-3xhh
+  # (CVE-2026-137198): cross-spawn <7.1.1 allows command and argument injection on Windows. Pinned to 7.1.2
+  # (the 7.x line; 8.0.0 is an ESM-only major).
+  # load-bearing: dev and build tools — cross-env, dotenv-cli, eslint and foreground-child resolve 7.0.6, and
+  # @hey-api/shared pins 7.0.6 exactly.
+  cross-spawn@7: 7.1.2
   # GHSA-r28c-9q8g-f849 and GHSA-fxqj-rqcc-2cmp: postcss path traversal and parser
   # denial-of-service findings are patched in 8.5.23.
   # load-bearing: next pins 8.4.31 and @tailwindcss/postcss pins 8.5.15.
