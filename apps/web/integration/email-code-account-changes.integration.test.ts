@@ -15,6 +15,7 @@ import {
 } from "@/integration/email-code-helpers";
 import { resetDb } from "@/integration/reset-db";
 import { EMAIL_CODE_AUTH_ENABLED } from "@/lib/constants";
+import { verifyUserPassword } from "@/lib/user/password";
 import { ACCOUNT_DELETION_SOLE_OWNER_BLOCK_MESSAGE } from "@/modules/account/constants";
 import {
   deleteAccountWithCode,
@@ -23,7 +24,9 @@ import {
 import { auth } from "@/modules/auth/lib/auth";
 import { ACCOUNT_CODE_TTL_SECONDS } from "@/modules/auth/lib/email-code/constants";
 import { getSession } from "@/modules/auth/lib/session";
-import { getIsMultiOrgEnabled } from "@/modules/ee/license-check/lib/utils";
+import { hashPassword } from "@/modules/auth/lib/utils";
+import { getIsMultiOrgEnabled, getIsTwoFactorAuthEnabled } from "@/modules/ee/license-check/lib/utils";
+import { enableTwoFactorAuthAction, setupTwoFactorAuthAction } from "@/modules/ee/two-factor-auth/actions";
 import { type TAccountCodePurpose, sendAccountCodeEmail } from "@/modules/email";
 
 /**
@@ -41,6 +44,8 @@ vi.hoisted(() => {
   process.env.IS_FORMBRICKS_CLOUD = "0";
   process.env.E2E_TESTING = "0";
   process.env.INITIAL_ADMIN_EMAIL = "admin@example.com";
+  // No licence, as deployed; a developer's own key must not reach the licence server either.
+  process.env.ENTERPRISE_LICENSE_KEY = "";
 });
 
 const { requestHeaders, cookieSet } = vi.hoisted(() => ({
@@ -159,6 +164,36 @@ describe("account changes: nothing new is reachable over HTTP", () => {
     await expect(
       auth.api.enableTwoFactor({ body: { password: "Passw0rd!123" }, ...as(cookie) })
     ).rejects.toMatchObject({ status: "NOT_FOUND" });
+  });
+
+  // The user has a valid password, so only the licence check can be what refuses.
+  test("two-factor enrollment actions refuse without a licence", async () => {
+    const password = "Passw0rd!123";
+    const owner = await prisma.user.findUniqueOrThrow({ where: { email: OWNER } });
+    await prisma.account.create({
+      data: {
+        userId: owner.id,
+        type: "credential",
+        provider: "credential",
+        providerAccountId: owner.id,
+        password: await hashPassword(password),
+      },
+    });
+    expect(await verifyUserPassword(owner.id, password)).toBe(true);
+    expect(await getIsTwoFactorAuthEnabled()).toBe(false);
+    vi.mocked(getSession).mockResolvedValue({ user: { id: owner.id, email: OWNER } } as Awaited<
+      ReturnType<typeof getSession>
+    >);
+
+    const refused = { serverError: "Two factor auth is not available on your instance" };
+    expect(await setupTwoFactorAuthAction({ password })).toMatchObject(refused);
+    expect(await enableTwoFactorAuthAction({ code: "123456" })).toMatchObject(refused);
+
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).toMatchObject({
+      twoFactorSecret: null,
+      twoFactorEnabled: false,
+    });
+    expect(await prisma.twoFactor.count({ where: { userId: owner.id } })).toBe(0);
   });
 });
 
