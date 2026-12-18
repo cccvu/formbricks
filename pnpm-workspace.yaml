@@ -267,7 +267,9 @@ overrides:
   # GHSA-p98j-92pf-mc4p / GHSA-6688-9rhm-gjv2: IN_PLACE sanitization leaves executable removed roots.
   # ENG-6676 / GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr and GHSA-c6gr-qvv4-5v3f: SAFE_FOR_TEMPLATES,
   # IN_PLACE-hook and XHTML-mode findings (none reachable with our configs); patched in 3.4.17.
-  dompurify: 3.4.17
+  # GHSA-hrxw-jjj6-2g2j (CVE-2026-144292): SAFE_FOR_TEMPLATES output can rebuild a template expression
+  # when reparsed through innerHTML (SAFE_FOR_TEMPLATES is unused here); patched in 3.5.0.
+  dompurify: 3.5.0
   # GHSA-gh4j-gqv2-49f6 + GHSA-jp2q-39xq-3w4g are patched in 5.7.0, but 5.7.0 and 5.7.1 reject
   # entity names starting with "#", and @aws-sdk/xml-builder registers "#xD"/"#10" on its parser —
   # which threw on every XML-parsed S3 response and silently disabled storage prefix cleanup
@@ -300,8 +302,12 @@ overrides:
   uuid@8: 11.1.1
   uuid@9: 11.1.1
   # ENG-1111 / GHSA-58qx-3vcg-4xpx: ws is patched in 8.20.1+. GHSA-96hv-2xvq-fx4p raises that to 8.21.0.
-  # load-bearing: socket.io-adapter resolves 8.17.1 and engine.io resolves 8.18.3.
-  ws@8: 8.21.0
+  # GHSA-37g9-w4hg-h9qr (CVE-2026-140009): unbounded pong buffering (DoS); patched in 8.23.0 and 7.5.14.
+  # load-bearing: socket.io-adapter resolves 8.17.1. engine.io 6.6.13 (below) itself needs ^8.23.0.
+  ws@8: 8.23.0
+  # load-bearing: @redocly/cli (dev) resolves 7.5.11 through simple-websocket's ^7.4.2, and pnpm keeps that
+  # in-range resolution, so the 7.x line needs its own pin.
+  ws@7: 7.5.14
   # Dependabot security batch (transitive-only; direct deps vite/ua-parser-js bumped in package.json).
   "@opentelemetry/core": 2.8.0 # ENG-1355 / GHSA-8988-4f7v-96qf (<2.8.0). load-bearing: the 0.208.0/0.211.0/0.212.0/0.217.0 exporter lines resolve 2.2.0–2.7.1.
   esbuild: 0.28.1 # ENG-1327 / GHSA-g7r4-m6w7-qqqr (>=0.27.3 <0.28.1). load-bearing: vite@7/tsx/storybook resolve 0.27.7.
@@ -488,7 +494,9 @@ overrides:
   # can throw an uncaught exception and crash the process (DoS). Patched in 6.6.10, the lowest fix.
   # load-bearing: socket.io 4.8.2 (runtime, via react-email in @formbricks/email `dependencies`)
   # resolves the vulnerable 6.6.7.
-  engine.io@6: 6.6.10
+  # GHSA-v775-f652-7rv6 (CVE-2026-137200): unhandled socket upgrade errors (DoS); patched in 6.6.12.
+  # GHSA-c8pq-854x-25q2 (CVE-2026-144306): unbounded polling-body chunk buffering (DoS); patched in 6.6.13.
+  engine.io@6: 6.6.13
   # === Removed once upstream caught up (kept as a record of what no longer needs a pin) ===
   # ajv@6, @babel/core, body-parser, linkify-it, protobufjs@7 and uuid@11
   # all resolve to the patched version on their own now.
