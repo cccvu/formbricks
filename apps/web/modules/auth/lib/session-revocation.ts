@@ -14,9 +14,9 @@ import { getSessionTokensByUserId } from "@/modules/auth/lib/auth-session-reposi
  * OAuth provider) keep resolving the Redis copy until its TTL. Better Auth's
  * `internalAdapter.deleteSessions` clears both: `secondaryStorage.delete(token)` per token, then the rows.
  *
- * Enumeration comes from Postgres (`getSessionTokensByUserId`) rather than `internalAdapter.listSessions`,
- * which under `secondaryStorage` reads only the `active-sessions-<userId>` index and returns an empty
- * list if that key was evicted — silently revoking nothing.
+ * Enumeration comes from Postgres (`getSessionTokensByUserId`), the store the forward-auth proxies trust.
+ * In 1.7.7 `internalAdapter.listSessions` read only the `active-sessions-<userId>` index under
+ * `secondaryStorage` and returned an empty list if that key was evicted, silently revoking nothing.
  *
  * Known residual, shared with `revokeSessionsOnPasswordReset`: `cookieCache` serves a still-valid
  * `session_data` cookie from its signature alone, so a revoked session's holder keeps a cached session
@@ -29,10 +29,10 @@ import { getSessionTokensByUserId } from "@/modules/auth/lib/auth-session-reposi
  * grant does not expire with the session. That is why the ENG-2557 strip revokes OAuth grants in its
  * transaction rather than relying on the sweep alone.
  *
- * One upstream wrinkle: `deleteSessions` prunes the per-token keys and the rows but does not rewrite the
- * `active-sessions-<userId>` index, so `auth.api.listSessions` keeps listing revoked sessions until their
- * TTL. No security consequence — `getSession` needs the per-token key, which is gone — but an "active
- * sessions" view lies immediately after a revocation.
+ * `deleteSessions` deletes the per-token keys first (a Redis failure throws before any row goes) and
+ * writes no `revoked-sessions-before-<userId>` cutoff; only `deleteUserSessions` does. It leaves the
+ * `active-sessions-<userId>` index stale, which is harmless: `listSessions` reads the rows under this
+ * config, and `getSession` needs the per-token key, which is gone.
  *
  * `auth` is imported dynamically on purpose: `auth.ts` → `better-auth-hooks.ts` → `sso-recovery.ts`, so a
  * static import here would close an import cycle for this module's callers. Same reason `auth.ts` reaches
