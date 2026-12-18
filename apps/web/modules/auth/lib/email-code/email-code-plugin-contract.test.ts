@@ -179,7 +179,7 @@ describe("email-code plugin contract (better-auth emailOTP)", () => {
         "better-auth changed: re-read sendVerificationOTP in better-auth/dist/plugins/email-otp/routes.mjs " +
           "(email.toLowerCase(), then z.email()) and make the early return in guards.ts handleSendBefore " +
           "match it exactly, then update this version"
-      ).toBe("1.7.7");
+      ).toBe("1.7.18");
     });
   });
 });
