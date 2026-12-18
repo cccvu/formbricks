@@ -1052,7 +1052,7 @@ model Account {
   /// Better Auth 1.7.0 (ENG-2343): the account's identity namespace. 1.7.0 keyed accounts on
   /// (issuer, accountId) and filtered every lookup on it — findAccountByKey, findAccountOwnerByKey,
   /// findCredentialAccount and updatePassword — so on 1.7.0 a null here locks the user out.
-  /// 1.7.3 dropped the field and 1.7.7+ keys accounts on (provider, providerAccountId) again
+  /// 1.7.3 dropped the field and 1.7.7 keys accounts on (provider, providerAccountId) again
   /// (ENG-3880). We keep writing it (see `account.create.before` in better-auth-hooks.ts) so a
   /// rollback to 1.7.0 still finds every row; drop it once that rollback is off the table.
   ///
@@ -1061,7 +1061,7 @@ model Account {
   /// the value derivation.
   issuer String?
 
-  // The key Better Auth 1.6 and 1.7.7+ look accounts up by. The (issuer, providerAccountId) one is
+  // The key Better Auth 1.6 and 1.7.7 look accounts up by. The (issuer, providerAccountId) one is
   // 1.7.0's, kept for a rollback; together they also guard against a backfill that collapses two
   // providers onto one issuer.
   @@unique([provider, providerAccountId])

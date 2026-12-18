@@ -560,6 +560,9 @@ minimumReleaseAgeExclude:
   # reliably matched by the exclude, so match by name.
   - "@formbricks/hub"
 
+# ENG-2772 / better-auth#10887 (closed, kept as a record): the oauth-provider seed patch is gone since
+# 1.7.18, which catches a failed eager resource seed and retries it lazily;
+# mcp-oauth-resource-init.integration.test.ts pins that.
 patchedDependencies:
   # ENG-2559: a failed secondary-storage session read bypasses Better Auth's configured database
   # fallback. Remove this version-pinned patch once upstream handles Redis read failures here.

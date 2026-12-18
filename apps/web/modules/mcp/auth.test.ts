@@ -854,7 +854,7 @@ describe("MCP OAuth access token audience binding", () => {
 });
 
 // Better Auth reshapes a failed JWKS load inside `verifyBearerToken` — a 403 becomes a bare
-// `Error("Jwks failed: Forbidden")`, an unreachable endpoint's `TypeError` a bare
+// `Error("Jwks failed: Forbidden")`, an unreachable endpoint's `TypeError` becomes a bare
 // `Error("JWKS fetch failed")` — so a hand-built rejection cannot show what production logs. Here the real
 // `getJwks` and `verifyBearerToken` run against a live local endpoint.
 describe("MCP OAuth JWKS loading against the real Better Auth verifier", () => {
