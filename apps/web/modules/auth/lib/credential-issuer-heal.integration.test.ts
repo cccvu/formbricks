@@ -9,8 +9,8 @@ import { sendPasswordResetLinkEmail } from "@/modules/email";
 
 /**
  * ENG-3258 against real Postgres + real Better Auth: a credential `Account` row whose `issuer` is NULL,
- * the shape a 1.6 pod writes during a rolling upgrade, and the shape Better Auth 1.7.7 itself writes now.
- * 1.7.0 filtered its credential lookup on `issuer`, so a NULL one was invisible to it. 1.7.7 no longer
+ * the shape a 1.6 pod writes during a rolling upgrade, and the shape Better Auth 1.7.7+ itself writes.
+ * 1.7.0 filtered its credential lookup on `issuer`, so a NULL one was invisible to it. 1.7.7+ no longer
  * reads the column, so every flow below must work with or without it; the heal hook stays only so a
  * rollback to 1.7.0 still finds the row.
  */
@@ -65,7 +65,7 @@ beforeEach(async () => {
   await dropCredentialIssuer();
 });
 
-describe("credential row written by Better Auth 1.7.7 (real Postgres)", () => {
+describe("credential row written by Better Auth 1.7.7+ (real Postgres)", () => {
   test("carries the issuer a 1.7.0 pod looks it up by", async () => {
     await resetDb();
     await auth.api.signUpEmail({ body: { email: EMAIL, password: PASSWORD, name: "Fresh Sign-up" } });
@@ -97,7 +97,7 @@ describe("credential row with a NULL issuer (real Postgres + Better Auth)", () =
 
   test("a link mailed while the row had a NULL issuer still resets the password", async () => {
     // Requesting the link heals the row; put it back as it was when the link went out. 1.7.0 rejected
-    // this as an invalid link, 1.7.7 does not look at the issuer at all.
+    // this as an invalid link, 1.7.7+ does not look at the issuer at all.
     const token = await requestResetToken();
     await dropCredentialIssuer();
 

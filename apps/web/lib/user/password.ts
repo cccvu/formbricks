@@ -39,7 +39,7 @@ export const verifyUserPassword = async (userId: string, password: string): Prom
  *
  * Deliberately the SAME predicate Better Auth's own `findCredentialAccount` uses — `userId`, provider
  * `credential`, and `accountId` equal to the user id (`better-auth/dist/db/internal-adapter.mjs`).
- * It does not filter on `Account.issuer`: 1.7.3 removed it, and 1.7.7 writes credential rows without one.
+ * It does not filter on `Account.issuer`: 1.7.3 removed it, and 1.7.7+ writes credential rows without one.
  *
  * That match matters because this answers "may this user reset a password?", and the only consumer of the answer is `resetPassword`, which locates the row with
  * that exact predicate: erring broader would return true for a row whose key has drifted, the reset
