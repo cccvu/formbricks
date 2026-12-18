@@ -122,3 +122,60 @@ describe("Better Auth session whose database row is gone", () => {
     await expect(auth.api.getSession({ headers: new Headers({ cookie }) })).resolves.toBeNull();
   });
 });
+
+// The database fallback is only safe because a revocation removes the row. It cannot see the
+// secondary-storage `revoked-sessions-before-<userId>` cutoff that a revoke-all writes, so these tests
+// pin both halves: a revoked row stays rejected while Redis is down, and the cutoff applies again once
+// Redis reads recover.
+describe("Better Auth session revocation on the database fallback path", () => {
+  const getSession = (auth: ReturnType<typeof createAuthInstance>["auth"], cookie: string) =>
+    auth.api.getSession({ headers: new Headers({ cookie }) });
+
+  test("rejects a session revoked through deleteSessions while secondary storage is down", async () => {
+    const { auth, db, secondaryStorage, signUp } = createAuthInstance(true);
+    const cookie = await signUp();
+    const token = db.session[0].token as string;
+
+    await (await auth.$context).internalAdapter.deleteSessions([token]);
+    secondaryStorage.failReads();
+
+    await expect(getSession(auth, cookie)).resolves.toBeNull();
+  });
+
+  test("rejects a session whose row is gone but whose cached copy survived, while secondary storage is down", async () => {
+    const { auth, db, secondaryStorage, signUp } = createAuthInstance(true);
+    const cookie = await signUp();
+    db.session = [];
+    secondaryStorage.failReads();
+
+    await expect(getSession(auth, cookie)).resolves.toBeNull();
+  });
+
+  test("ignores the revoke-all cutoff while secondary storage is down and applies it again after recovery", async () => {
+    const { auth, db, secondaryStorage, signUp } = createAuthInstance(true);
+    const cookie = await signUp();
+    const [sessionRow] = db.session;
+    const token = sessionRow.token as string;
+    const cached = await secondaryStorage.storage.get(token);
+    // The cutoff compares createdAt < revokedAt in milliseconds; keep them apart.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    // A real revoke-all writes the cutoff. Then restore the row and the cached copy, as a session
+    // created concurrently with the revoke would leave them.
+    await (await auth.$context).internalAdapter.deleteUserSessions(sessionRow.userId as string);
+    expect(await secondaryStorage.storage.get(`revoked-sessions-before-${sessionRow.userId}`)).not.toBeNull();
+    db.session = [sessionRow];
+    await secondaryStorage.storage.set(token, cached as string);
+
+    await expect(getSession(auth, cookie)).resolves.toBeNull();
+
+    // Known residual: the fallback reads the row only, so the cutoff is invisible here.
+    secondaryStorage.failReads();
+    await expect(getSession(auth, cookie)).resolves.toMatchObject({
+      user: { email: "redis-fallback@example.com" },
+    });
+
+    secondaryStorage.recoverReads();
+    await expect(getSession(auth, cookie)).resolves.toBeNull();
+  });
+});

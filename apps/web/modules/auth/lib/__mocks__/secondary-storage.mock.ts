@@ -33,6 +33,9 @@ export const createSecondaryStorageMock = () => {
     failReads: () => {
       failReads = true;
     },
+    recoverReads: () => {
+      failReads = false;
+    },
     clear: () => {
       values.clear();
     },
